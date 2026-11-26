@@ -41,6 +41,12 @@ func newEnv(t *testing.T, opts ...config.Tools) *testEnv {
 }
 
 func connect(t *testing.T, client *freeagent.Client, o config.Tools) *mcp.ClientSession {
+	return connectWith(t, client, o, nil, "")
+}
+
+// connectWith connects a client with the given options, such as an elicitation handler, on
+// this protocol version ("" for the latest).
+func connectWith(t *testing.T, client *freeagent.Client, o config.Tools, copts *mcp.ClientOptions, protocol string) *mcp.ClientSession {
 	t.Helper()
 	server := NewServer(client, o, nil)
 	st, ct := mcp.NewInMemoryTransports()
@@ -48,7 +54,7 @@ func connect(t *testing.T, client *freeagent.Client, o config.Tools) *mcp.Client
 	if _, err := server.Connect(ctx, st, nil); err != nil {
 		t.Fatal(err)
 	}
-	session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil).Connect(ctx, ct, nil)
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, copts).Connect(ctx, ct, &mcp.ClientSessionOptions{ProtocolVersion: protocol})
 	if err != nil {
 		t.Fatal(err)
 	}

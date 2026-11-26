@@ -60,9 +60,12 @@ func (c *Context) guardMiddleware(next mcp.MethodHandler) mcp.MethodHandler {
 		if args["dry_run"] == true {
 			call.SetDryRun()
 		}
+		ctx, conf := withConfirmation(ctx)
 		res, err := next(freeagent.WithCall(ctx, call), method, req)
-		if c.audit != nil && (g.reads == nil || !g.reads(args)) {
-			c.audit.record(r.Params.Name, args, call, res, err)
+		// A call waiting for the user's answer hasn't done anything yet: it's logged when
+		// the client calls again with the answer.
+		if c.audit != nil && (g.reads == nil || !g.reads(args)) && conf.outcome != "asked" {
+			c.audit.record(r.Params.Name, args, call, res, err, conf.outcome)
 		}
 		return res, err
 	}
@@ -122,7 +125,7 @@ func newAuditLog(target string) *auditLog {
 	return &auditLog{target: target, stderr: os.Stderr}
 }
 
-func (l *auditLog) record(tool string, args map[string]any, call *freeagent.Call, res mcp.Result, err error) {
+func (l *auditLog) record(tool string, args map[string]any, call *freeagent.Call, res mcp.Result, err error, confirmation string) {
 	defer func() {
 		if r := recover(); r != nil {
 			l.warn(r)
@@ -142,6 +145,11 @@ func (l *auditLog) record(tool string, args map[string]any, call *freeagent.Call
 	}
 	if p := call.Intercepted(); p != nil {
 		entry["previewed"] = Obj{"method": p.Method, "path": p.Path}
+	}
+	if confirmation != "" {
+		// accepted, trusted (within 15 minutes of an acceptance), declined, cancelled,
+		// unavailable (the client can't ask) or invalid (an answer for another call).
+		entry["confirmation"] = confirmation
 	}
 	if tr, ok := res.(*mcp.CallToolResult); ok && tr != nil && tr.IsError {
 		msg := ""

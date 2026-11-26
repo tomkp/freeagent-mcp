@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Notes for AI coding agents working on freeagent-mcp, an MCP server for FreeAgent written in Go. [docs/development.md](docs/development.md) explains the architecture. A TypeScript port lives in a separate repository, [freeagent-mcp-ts](https://github.com/tomkp/freeagent-mcp-ts).
+Notes for AI coding agents working on freeagent-mcp, an MCP server for FreeAgent written in Go. [docs/development.md](docs/development.md) explains the architecture.
 
 ## Commands
 

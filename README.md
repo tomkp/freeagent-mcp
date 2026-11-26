@@ -18,6 +18,7 @@ Ask about your business in plain English. The assistant picks from **90 tools** 
 
 ## Highlights
 
+- **✋ You approve every change.** With writes on, the server shows you exactly what it's about to change (`category: 285 → 250`, the email it's about to send) and waits for you to accept it in your MCP client. The model can't answer for you.
 - **🛡️ Safe by default.** Read-only unless you turn on writes. Deleting needs a second switch, and anything that emails a customer (sending invoices, scheduling them, FreeAgent's reminder and thank-you emails) needs a third. The switches also hold inside request bodies (flags such as `send_reminder_emails`, nested `_destroy` entries) and in the raw API tool. Tools that aren't allowed aren't registered at all, and destructive ones are labelled so your MCP client asks before running them. freeagent-mcp never turns on Direct Debit collection.
 - **🔍 Preview and audit.** Every tool that changes something takes `dry_run: true` to show the request it would send, with a field-by-field diff for updates, without sending it. `FREEAGENT_AUDIT_LOG` records each change as JSON Lines.
 - **🔄 Stays logged in.** FreeAgent issues a new refresh token on every refresh. freeagent-mcp saves each one before using the new access token and never refreshes twice at once (even across processes sharing the token file), so it keeps working across restarts.
@@ -31,8 +32,6 @@ Ask about your business in plain English. The assistant picks from **90 tools** 
 ## Quick start
 
 You need Go 1.25+ (or Docker), a FreeAgent account and an MCP client such as [Claude Code](https://claude.com/claude-code).
-
-An experimental TypeScript port with the same tools and configuration lives in [freeagent-mcp-ts](https://github.com/tomkp/freeagent-mcp-ts).
 
 **1. Create a FreeAgent app.** Sign in to the [FreeAgent Developer Dashboard](https://dev.freeagent.com), create an app, and add `http://localhost:8976/callback` as a redirect URI. Copy its **OAuth identifier** and **OAuth secret**. To experiment safely, create the app for the **sandbox** and a sandbox company at [api.sandbox.freeagent.com](https://api.sandbox.freeagent.com), and set `FREEAGENT_SANDBOX=true`.
 
@@ -66,7 +65,7 @@ claude mcp add --transport http freeagent http://<docker-host>:8080/mcp \
   --header "Authorization: Bearer <MCP_AUTH_TOKEN>"
 ```
 
-If your browser isn't on the Docker host, the page after **Approve** won't load. That's fine: copy the URL from the address bar and paste it into the terminal. You can also log in from the assistant with the `freeagent_start_auth` and `freeagent_complete_auth` tools.
+If your browser isn't on the Docker host, the page after **Approve** won't load. That's fine: copy the URL from the address bar and paste it into the terminal. You can also log in from the assistant with `freeagent_start_auth`: your MCP client shows you the link, and the server catches the redirect after you click **Approve** (or the assistant passes the address you paste to `freeagent_complete_auth`).
 
 ## Turning on changes
 
@@ -78,6 +77,7 @@ FREEAGENT_ALLOW_DELETES=true   # also allow deleting records and invoice/bill li
 FREEAGENT_ALLOW_EMAIL=true     # also allow emailing customers (needs writes)
 FREEAGENT_TOOLSETS=account,reference,contacts,invoices,banking   # optional: expose fewer tools
 FREEAGENT_AUDIT_LOG=stderr     # optional: log every change (or an absolute file path)
+FREEAGENT_CONFIRM=all          # the default: you accept each change in a dialog (or deletes,email, or none)
 ```
 
 Ask for a dry run first when it matters: *"Explain that transaction as a bill payment, but show me a dry run first."*
@@ -100,7 +100,7 @@ Ask for a dry run first when it matters: *"Explain that transaction as a bill pa
 | `accounting` | Profit and loss, balance sheet, trial balance, cash flow, ledger transactions, journals, aged debtors and creditors, VAT and corporation tax returns (read-only) |
 | `raw` | An escape hatch that calls any FreeAgent API endpoint, with the same switches. Off unless listed by name in `FREEAGENT_TOOLSETS` |
 
-See the **[tool reference](docs/tools.md)** for every tool and argument. Ready-made prompts (`business_health_check`, `explain_bank_transactions`, `record_receipt`, `chase_overdue_invoices`, `create_invoice`, `period_summary`, `invoice_unbilled_time`) chain the tools together for common jobs.
+See the **[tool reference](docs/tools.md)** for every tool and argument. Ready-made prompts (`business_health_check`, `explain_bank_transactions`, `review_guessed_explanations`, `record_receipt`, `chase_overdue_invoices`, `create_invoice`, `period_summary`, `invoice_unbilled_time`) chain the tools together for common jobs.
 
 ## Documentation
 
@@ -110,7 +110,6 @@ See the **[tool reference](docs/tools.md)** for every tool and argument. Ready-m
 | 🧰 [Tool reference](docs/tools.md) | Every tool and prompt, generated from the code |
 | 🛡️ [Security](docs/security.md) | Threat model, permission levels, what the switches cover |
 | 🛠️ [Development](docs/development.md) | Architecture, adding a tool, testing |
-| 🟦 [TypeScript port](https://github.com/tomkp/freeagent-mcp-ts) | The same server in TypeScript, in a repository of its own |
 
 ## Known gaps
 

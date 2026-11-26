@@ -82,19 +82,12 @@ func registerAccount(c *Context) {
 
 	add(c, Def{
 		Toolset: "account", Name: "freeagent_start_auth", Title: "Start FreeAgent login",
-		Description: "Start logging this server in to a FreeAgent account (OAuth 2.0). Returns a URL for the user to open, log in and approve. After they click Approve, the browser is sent to the redirect URI; " +
-			"if nothing is listening there the page fails to load, which is fine: ask the user to copy the full URL from the address bar and pass it to freeagent_complete_auth. " +
+		Description: "Start logging this server in to a FreeAgent account (OAuth 2.0). The user opens a FreeAgent page, logs in and clicks Approve: clients that can open links show it to them, and finish the login when they come back; otherwise the result has the URL for the user to open. " +
+			"The server listens for FreeAgent's redirect back after Approve, so the login usually finishes by itself. If the redirect can't reach the server, the page after Approve fails to load, which is fine: ask the user to copy the full URL from the address bar and pass it to freeagent_complete_auth. " +
 			"FreeAgent has no OAuth scopes: the server gets the permission level of the FreeAgent user who approves. Logging in replaces the current tokens, possibly with a different FreeAgent account.",
 		ReadOnly: boolPtr(false), Destructive: boolPtr(false), Audited: true,
 	}, func(ctx context.Context, _ NoArgs) (any, error) {
-		login, err := cl.Auth.StartLogin()
-		if err != nil {
-			return nil, err
-		}
-		return Obj{
-			"url": login.URL, "state": login.State, "redirect_uri": login.RedirectURI,
-			"next_step": "Open the URL, log in to FreeAgent and click Approve. Then copy the whole address your browser ends up on (it contains code=...) and call freeagent_complete_auth with it within 15 minutes. The code can only be used once.",
-		}, nil
+		return c.startLogin(ctx)
 	})
 
 	add(c, Def{
@@ -102,15 +95,11 @@ func registerAccount(c *Context) {
 		Description: "Finish a login started with freeagent_start_auth by exchanging the authorisation code for tokens, which are saved to the token file. Pass the full URL the browser was redirected to, or just the code together with the state freeagent_start_auth returned.",
 		ReadOnly:    boolPtr(false), Destructive: boolPtr(false), Audited: true,
 	}, func(ctx context.Context, a authCompleteArgs) (any, error) {
-		res, err := cl.Auth.CompleteLogin(ctx, a.RedirectedURL, a.State)
+		res, err := finishLogin(ctx, cl, a.RedirectedURL, a.State)
 		if err != nil {
 			return nil, err
 		}
-		var me Obj
-		if cl.Get(ctx, "/users/me", nil, &me) == nil {
-			// Not fatal if this fails: the login itself worked.
-			res["user"] = describeUser(fa.Get(me, "user"))
-		}
+		c.logins.stop()
 		return res, nil
 	})
 

@@ -40,6 +40,9 @@ type FreeAgent struct {
 	ClientID     string // the OAuth identifier from the FreeAgent developer dashboard
 	ClientSecret string // the OAuth secret; FreeAgent requires it for every token request
 	RedirectURI  string // must be one of the app's redirect URIs in the developer dashboard
+	// LoginListen is the address that catches the browser's redirect after a login
+	// (FREEAGENT_LOGIN_LISTEN). Empty means the redirect URI's port on loopback.
+	LoginListen  string
 	TokenFile    string // where tokens are saved; refresh tokens rotate, so they must persist
 	RefreshToken string // seed refresh token, used when the token file hasn't seen it
 	AccessToken  string // a fixed access token, used until it's rejected
@@ -67,6 +70,47 @@ type Tools struct {
 	RawReadOnly bool
 	// APIURL is the API root, used to turn record IDs into the URLs FreeAgent uses as references.
 	APIURL string
+	// Confirm is which kinds of change wait for the user's go-ahead in the MCP client
+	// (FREEAGENT_CONFIRM). Load turns all of them on by default; AllTools leaves them off.
+	Confirm Confirm
+}
+
+// Confirm says which kinds of change need the user's go-ahead, by the gate of the tool
+// making them (the raw API tool goes by its method and path).
+type Confirm struct {
+	Writes  bool // creating and changing records
+	Deletes bool // deleting records
+	Email   bool // emailing customers
+}
+
+// Any reports whether any kind of change needs the user's go-ahead.
+func (c Confirm) Any() bool { return c.Writes || c.Deletes || c.Email }
+
+// confirmValue parses FREEAGENT_CONFIRM: all (the default), none, or a comma-separated
+// list of writes, deletes and email.
+func confirmValue(v string) (Confirm, error) {
+	v = strings.ToLower(strings.TrimSpace(v))
+	switch v {
+	case "", "all":
+		return Confirm{Writes: true, Deletes: true, Email: true}, nil
+	case "none":
+		return Confirm{}, nil
+	}
+	var c Confirm
+	for _, kind := range strings.Split(v, ",") {
+		switch strings.TrimSpace(kind) {
+		case "writes", "write":
+			c.Writes = true
+		case "deletes", "delete":
+			c.Deletes = true
+		case "email", "emails":
+			c.Email = true
+		case "":
+		default:
+			return Confirm{}, fmt.Errorf("FREEAGENT_CONFIRM must be all, none, or a comma-separated list of writes, deletes and email, got %q", v)
+		}
+	}
+	return c, nil
 }
 
 // AuditLogStderr is the FREEAGENT_AUDIT_LOG value that writes the audit log to standard error.
@@ -282,6 +326,7 @@ func Load(env Env) (*Config, error) {
 	if f.RedirectURI, err = checkURL("FREEAGENT_REDIRECT_URI", or(get("FREEAGENT_REDIRECT_URI"), "http://localhost:8976/callback"), false); err != nil {
 		return nil, err
 	}
+	f.LoginListen = get("FREEAGENT_LOGIN_LISTEN")
 	f.ClientID = get("FREEAGENT_CLIENT_ID")
 	f.ClientSecret = get("FREEAGENT_CLIENT_SECRET")
 	f.TokenFile = or(get("FREEAGENT_TOKEN_FILE"), defaultTokenFile(env, f.Sandbox))
@@ -336,6 +381,9 @@ func Load(env Env) (*Config, error) {
 	}
 	t.AuditLog = get("FREEAGENT_AUDIT_LOG")
 	if err := CheckAuditLog(t.AuditLog); err != nil {
+		return nil, err
+	}
+	if t.Confirm, err = confirmValue(get("FREEAGENT_CONFIRM")); err != nil {
 		return nil, err
 	}
 	return cfg, firstErr

@@ -43,6 +43,10 @@ type Context struct {
 	// guarded holds the tools that change things: they take dry_run and are audited.
 	guarded map[string]guard
 	audit   *auditLog
+	// confirmer asks the user before changes (FREEAGENT_CONFIRM), and logins finishes the
+	// logins freeagent_start_auth starts.
+	confirmer *confirmer
+	logins    logins
 	// available holds every tool registered under these settings, found by a first pass
 	// over the definitions (probe), so descriptions can mention only tools that exist.
 	available map[string]bool
@@ -273,7 +277,14 @@ func add[In any](c *Context, d Def, h func(ctx context.Context, in In) (any, err
 		c.guarded[d.Name] = guard{}
 	}
 	tool := &mcp.Tool{Name: d.Name, Title: d.Title, Description: d.Description, Annotations: ann, InputSchema: schema}
-	mcp.AddTool(c.Server, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
+	mcp.AddTool(c.Server, tool, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
+		ctx = context.WithValue(ctx, requestKey{}, req)
+		if guarded {
+			preview := func(ctx context.Context) error { _, err := h(ctx, in); return err }
+			if res := c.confirm(ctx, d, req, preview); res != nil {
+				return res, nil, nil
+			}
+		}
 		out, err := h(ctx, in)
 		if guarded {
 			out, err = dryRunResult(ctx, out, err)
