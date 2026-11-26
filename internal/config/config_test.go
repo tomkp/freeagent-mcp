@@ -1,0 +1,154 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func load(t *testing.T, env map[string]string) (*Config, error) {
+	t.Helper()
+	if _, ok := env["HOME"]; !ok {
+		env["HOME"] = t.TempDir()
+	}
+	return Load(MapEnv(env))
+}
+
+func TestDefaults(t *testing.T) {
+	cfg, err := load(t, map[string]string{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Transport != "stdio" || cfg.FreeAgent.APIURL != ProductionAPIURL || cfg.FreeAgent.AuthURL != ProductionAPIURL {
+		t.Errorf("defaults: %+v", cfg.FreeAgent)
+	}
+	if cfg.Tools.AllowWrites || cfg.Tools.AllowDeletes || cfg.Tools.AllowEmail {
+		t.Error("writes are on by default")
+	}
+	if cfg.Tools.Toolsets["raw"] || !cfg.Tools.Toolsets["invoices"] || !cfg.Tools.Toolsets["banking"] {
+		t.Errorf("toolsets: %v", cfg.Tools.Toolsets)
+	}
+	if !strings.HasSuffix(cfg.FreeAgent.TokenFile, filepath.Join("freeagent-mcp", "tokens.json")) {
+		t.Errorf("token file %s", cfg.FreeAgent.TokenFile)
+	}
+	if cfg.FreeAgent.RedirectURI != "http://localhost:8976/callback" {
+		t.Errorf("redirect %s", cfg.FreeAgent.RedirectURI)
+	}
+}
+
+func TestSandbox(t *testing.T) {
+	cfg, err := load(t, map[string]string{"FREEAGENT_SANDBOX": "true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.FreeAgent.APIURL != SandboxAPIURL || cfg.Tools.APIURL != SandboxAPIURL || !strings.HasSuffix(cfg.FreeAgent.TokenFile, "tokens-sandbox.json") {
+		t.Errorf("sandbox: %+v", cfg.FreeAgent)
+	}
+}
+
+func TestSwitchesNeedWrites(t *testing.T) {
+	for _, k := range []string{"FREEAGENT_ALLOW_DELETES", "FREEAGENT_ALLOW_EMAIL"} {
+		if _, err := load(t, map[string]string{k: "true"}); err == nil {
+			t.Errorf("%s without writes was accepted", k)
+		}
+	}
+	cfg, err := load(t, map[string]string{"FREEAGENT_ALLOW_WRITES": "yes", "FREEAGENT_ALLOW_DELETES": "1", "FREEAGENT_ALLOW_EMAIL": "on"})
+	if err != nil || !cfg.Tools.AllowDeletes || !cfg.Tools.AllowEmail {
+		t.Fatalf("%v %+v", err, cfg)
+	}
+	if _, err := load(t, map[string]string{"FREEAGENT_ALLOW_WRITES": "maybe"}); err == nil {
+		t.Error("a non-boolean was accepted")
+	}
+}
+
+func TestToolsets(t *testing.T) {
+	cfg, err := load(t, map[string]string{"FREEAGENT_TOOLSETS": "invoices, Banking,raw"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Tools.Toolsets) != 3 || !cfg.Tools.Toolsets["banking"] || !cfg.Tools.Toolsets["raw"] {
+		t.Errorf("toolsets: %v", cfg.Tools.Toolsets)
+	}
+	if _, err := load(t, map[string]string{"FREEAGENT_TOOLSETS": "invoices,payroll"}); err == nil {
+		t.Error("an unknown toolset was accepted")
+	}
+}
+
+func TestHTTPNeedsToken(t *testing.T) {
+	if _, err := load(t, map[string]string{"MCP_TRANSPORT": "http"}); err == nil {
+		t.Error("http without a token was accepted")
+	}
+	if _, err := load(t, map[string]string{"MCP_TRANSPORT": "http", "MCP_AUTH_TOKEN": "short"}); err == nil {
+		t.Error("a short token was accepted")
+	}
+	if _, err := load(t, map[string]string{"MCP_TRANSPORT": "http", "MCP_ALLOW_UNAUTHENTICATED": "true"}); err == nil {
+		t.Error("unauthenticated without allowed hosts was accepted")
+	}
+	if _, err := load(t, map[string]string{"MCP_TRANSPORT": "http", "MCP_AUTH_TOKEN": strings.Repeat("x", 32)}); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestURLs(t *testing.T) {
+	for _, v := range []string{"http://api.freeagent.com/v2", "https://user:pw@api.freeagent.com/v2", "not a url"} {
+		if _, err := load(t, map[string]string{"FREEAGENT_API_URL": v}); err == nil {
+			t.Errorf("FREEAGENT_API_URL=%s was accepted", v)
+		}
+	}
+	cfg, err := load(t, map[string]string{"FREEAGENT_API_URL": "http://127.0.0.1:9999/v2/"})
+	if err != nil || cfg.FreeAgent.APIURL != "http://127.0.0.1:9999/v2" {
+		t.Fatalf("%v %v", err, cfg)
+	}
+}
+
+func TestSecretFiles(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "secret")
+	if err := os.WriteFile(file, []byte("s3cret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := load(t, map[string]string{"FREEAGENT_CLIENT_SECRET_FILE": file})
+	if err != nil || cfg.FreeAgent.ClientSecret != "s3cret" {
+		t.Fatalf("%v %q", err, cfg.FreeAgent.ClientSecret)
+	}
+	if _, err := load(t, map[string]string{"FREEAGENT_CLIENT_SECRET_FILE": filepath.Join(dir, "missing")}); err == nil {
+		t.Error("a missing secret file was accepted")
+	}
+}
+
+func TestBundlePlaceholdersAreUnset(t *testing.T) {
+	cfg, err := load(t, map[string]string{"FREEAGENT_CLIENT_ID": "${user_config.client_id}", "FREEAGENT_TOOLSETS": "${user_config.toolsets}"})
+	if err != nil || cfg.FreeAgent.ClientID != "" || !cfg.Tools.Toolsets["invoices"] {
+		t.Fatalf("%v %+v", err, cfg)
+	}
+}
+
+func TestRawAllowedPaths(t *testing.T) {
+	cfg, err := load(t, map[string]string{"FREEAGENT_RAW_ALLOWED_PATHS": "/v2/invoices/, /stock_items"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for p, want := range map[string]bool{"/invoices": true, "/invoices/1": true, "/invoices-x": false, "/stock_items/2": true, "/bills": false} {
+		if got := cfg.Tools.RawAllowed(p); got != want {
+			t.Errorf("RawAllowed(%s) = %v", p, got)
+		}
+	}
+	if _, err := load(t, map[string]string{"FREEAGENT_RAW_ALLOWED_PATHS": "invoices"}); err == nil {
+		t.Error("a relative path was accepted")
+	}
+}
+
+func TestFilesDirAndAuditLog(t *testing.T) {
+	dir := t.TempDir()
+	cfg, err := load(t, map[string]string{"FREEAGENT_FILES_DIR": dir, "FREEAGENT_AUDIT_LOG": filepath.Join(dir, "audit.jsonl")})
+	if err != nil || cfg.Tools.FilesDir == "" {
+		t.Fatalf("%v %+v", err, cfg.Tools)
+	}
+	if _, err := load(t, map[string]string{"FREEAGENT_FILES_DIR": filepath.Join(dir, "missing")}); err == nil {
+		t.Error("a missing files dir was accepted")
+	}
+	if _, err := load(t, map[string]string{"FREEAGENT_AUDIT_LOG": "relative.jsonl"}); err == nil {
+		t.Error("a relative audit log was accepted")
+	}
+}
