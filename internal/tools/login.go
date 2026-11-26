@@ -23,8 +23,6 @@ const (
 	// loginTimeout is how long a login waits for the redirect (FreeAgent's codes and the
 	// login's state last as long).
 	loginTimeout = 15 * time.Minute
-	// loginWait is how long the answer to the login link waits for the redirect to arrive.
-	loginWait = 30 * time.Second
 )
 
 // logins tracks the logins freeagent_start_auth started. Only the latest one listens for
@@ -39,23 +37,26 @@ type loginResult struct {
 	done chan struct{}
 	res  Obj
 	err  error
+	// expires is when the login stops waiting for the redirect.
+	expires time.Time
 }
 
 // watch listens for the redirect of the login with this state, and finishes the login when
 // it arrives. It reports whether the server is listening.
 func (l *logins) watch(cl *fa.Client, state string) bool {
-	catcher, err := cl.Auth.CatchRedirect(state)
-	r := &loginResult{done: make(chan struct{})}
 	l.mu.Lock()
+	defer l.mu.Unlock()
 	if l.catcher != nil {
-		l.catcher.Close() // a new login replaces the one before
+		l.catcher.Close() // a new login replaces the one before, and needs its port
+		l.catcher = nil
 	}
-	l.catcher = catcher
+	r := &loginResult{done: make(chan struct{}), expires: time.Now().Add(loginTimeout)}
 	l.results = map[string]*loginResult{state: r}
-	l.mu.Unlock()
+	catcher, err := cl.Auth.CatchRedirect(state)
 	if err != nil {
 		return false
 	}
+	l.catcher = catcher
 	go func() {
 		var redirected string
 		select {
@@ -75,7 +76,7 @@ func (l *logins) watch(cl *fa.Client, state string) bool {
 	return true
 }
 
-// stop stops listening, after a login was finished by hand.
+// stop stops listening: the login was finished by hand, or the user gave up.
 func (l *logins) stop() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -85,12 +86,39 @@ func (l *logins) stop() {
 	}
 }
 
-// wait waits up to d for the login with this state to finish.
+// listening reports whether the server is still waiting for the redirect of this login.
+func (l *logins) listening(state string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	r := l.results[state]
+	if l.catcher == nil || r == nil {
+		return false
+	}
+	select {
+	case <-l.catcher.Closed():
+		return false
+	default:
+		return time.Now().Before(r.expires)
+	}
+}
+
+// wait waits up to d (at most until the login expires) for the login with this state to finish.
 func (l *logins) wait(ctx context.Context, state string, d time.Duration) (*loginResult, bool) {
 	l.mu.Lock()
 	r := l.results[state]
 	l.mu.Unlock()
 	if r == nil {
+		return nil, false
+	}
+	select {
+	case <-r.done: // finished already: no need to wait
+		return r, true
+	default:
+	}
+	if left := time.Until(r.expires); d > left {
+		d = left
+	}
+	if d <= 0 {
 		return nil, false
 	}
 	t := time.NewTimer(d)
@@ -153,13 +181,18 @@ func (c *Context) startLogin(ctx context.Context) (any, error) {
 	return Obj{"url": login.URL, "state": login.State, "redirect_uri": login.RedirectURI, "next_step": next}, nil
 }
 
-// loginAnswered handles the client coming back from the login link.
+// loginAnswered handles the client coming back from the login link. Accepting only means the
+// user opened the link, so the call waits for the redirect, until the login expires or the
+// client cancels the call.
 func (c *Context) loginAnswered(ctx context.Context, req *mcp.CallToolRequest, answer mcp.InputResponse) (any, error) {
+	// The answer arrives in the same call on older protocols, which was marked as waiting for
+	// it; this call does log in, so it goes in the audit log.
+	noteConfirmation(ctx, "")
 	s, err := c.confirmer.open(req.Params.RequestState, "login", "freeagent_start_auth")
 	if err != nil {
 		return nil, err
 	}
-	wait := loginWait
+	wait := loginTimeout
 	if res, _ := answer.(*mcp.ElicitResult); res == nil || res.Action != "accept" {
 		wait = 0 // the user gave up, unless the login finished anyway
 	}
@@ -170,10 +203,17 @@ func (c *Context) loginAnswered(ctx context.Context, req *mcp.CallToolRequest, a
 		return r.res, nil
 	}
 	if wait == 0 {
+		c.logins.stop() // so a later Approve of this login doesn't log in after all
 		return Obj{"logged_in": false, "note": "The login was cancelled. Nothing changed."}, nil
+	}
+	if c.logins.listening(s.Login) {
+		return Obj{
+			"logged_in": false,
+			"next_step": "The server is still listening for FreeAgent's redirect, so if the user clicks Approve the login finishes by itself: check with freeagent_get_auth_status. If the page after Approve doesn't load, ask the user for the whole address it shows (it contains code=...) and pass it to freeagent_complete_auth.",
+		}, nil
 	}
 	return Obj{
 		"logged_in": false,
-		"next_step": "The server hasn't received FreeAgent's redirect. If the user clicked Approve, ask them for the whole address of the page their browser ended up on (it contains code=...) and pass it to freeagent_complete_auth within 15 minutes. Otherwise call freeagent_start_auth to start again.",
+		"next_step": "The login wasn't finished in time. If the user clicked Approve and the page didn't load, ask for the whole address it shows (it contains code=...) and pass it to freeagent_complete_auth; otherwise call freeagent_start_auth to start again.",
 	}, nil
 }

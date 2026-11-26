@@ -405,9 +405,10 @@ func registerSalesDoc(c *Context, d salesDoc, extra string) {
 		}
 		var updated Obj
 		if len(body) > 0 {
-			if updated, err = c.update(ctx, recordPath(a.ID), d.key, body); err != nil {
+			if updated, err = c.update(ctx, recordPath(a.ID), d.key, body); err != nil && (!estimateItems || !isDryRunErr(err)) {
 				return nil, err
 			}
+			// In a dry run the line changes are previewed too, so the user sees all of them.
 		}
 		if estimateItems {
 			// Estimate lines have their own endpoints.

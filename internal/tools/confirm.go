@@ -60,7 +60,9 @@ type confirmer struct {
 	key        []byte
 	mu         sync.Mutex
 	trustUntil time.Time
-	now        func() time.Time
+	// used holds the nonces of answers already acted on, until their state expires.
+	used map[string]time.Time
+	now  func() time.Time
 }
 
 func newConfirmer() *confirmer {
@@ -68,7 +70,34 @@ func newConfirmer() *confirmer {
 	if _, err := rand.Read(key); err != nil {
 		panic(err)
 	}
-	return &confirmer{key: key, now: time.Now}
+	return &confirmer{key: key, used: map[string]time.Time{}, now: time.Now}
+}
+
+// nonce returns a random single-use value for a sealed state.
+func nonce() string {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(b)
+}
+
+// use reports whether an answer with this nonce hasn't been acted on yet, and records it,
+// so a client that sends the same answered call again is asked again.
+func (k *confirmer) use(n string) bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	now := k.now()
+	for old, at := range k.used {
+		if now.Sub(at) > stateTTL {
+			delete(k.used, old)
+		}
+	}
+	if _, seen := k.used[n]; seen || n == "" {
+		return false
+	}
+	k.used[n] = now
+	return true
 }
 
 // trust lets writes go ahead without asking for trustPeriod.
@@ -91,8 +120,12 @@ type sealed struct {
 	// Tool and Args (a hash) identify the call.
 	Tool string `json:"tool"`
 	Args string `json:"args,omitempty"`
-	// Request is the fingerprint of the request the user was shown, or "" for none.
-	Request string `json:"request,omitempty"`
+	// Requests are the fingerprints of the requests the user was shown, in order, and Kind
+	// what kind of change they make.
+	Requests []string `json:"requests,omitempty"`
+	Kind     int      `json:"kind,omitempty"`
+	// Nonce makes the answer single-use.
+	Nonce string `json:"nonce,omitempty"`
 	// Login is the state of the OAuth login the user was sent to.
 	Login string `json:"login,omitempty"`
 	At    int64  `json:"at"`
@@ -182,34 +215,49 @@ func canElicitURL(req *mcp.CallToolRequest) bool {
 	return caps != nil && caps.Elicitation != nil && caps.Elicitation.URL != nil
 }
 
-// confirmKind says what kind of change a call makes, or noConfirm when FREEAGENT_CONFIRM
-// doesn't ask about it.
-func (c *Context) confirmKind(d Def, args map[string]any) changeKind {
-	kind := noConfirm
-	switch {
-	case d.Gate == Delete:
-		kind = kindDelete
-	case d.Gate == Email:
-		kind = kindEmail
-	case d.Gate == Write:
-		kind = kindWrite
-	case d.Writes: // the raw API tool
-		method, _ := args["method"].(string)
-		p, _ := args["path"].(string)
-		_, canon, _ := cleanRawPath(p)
-		switch {
-		case strings.EqualFold(method, http.MethodDelete):
-			kind = kindDelete
-		case emailPathRe.MatchString(canon):
-			kind = kindEmail
-		default:
-			kind = kindWrite
+// changeKindOf says what kind of change a call makes, from its tool's switch and the
+// requests its preview would send: a deletion (DELETE, or entries marked _destroy) or an
+// email to a customer (send_email, mark_as_scheduled, or a send_* flag turned on) counts as
+// such whatever tool makes it.
+func changeKindOf(d Def, reqs []*freeagent.Intercepted) changeKind {
+	deletes, emails := d.Gate == Delete, d.Gate == Email
+	for _, r := range reqs {
+		if r.Method == http.MethodDelete || destroyOn(r.Body, "body") != "" {
+			deletes = true
+		}
+		if emailPathRe.MatchString(r.Path) || sendFlagOn(r.Body) != "" {
+			emails = true
 		}
 	}
-	if kind == kindWrite && !c.Confirm.Writes || kind == kindDelete && !c.Confirm.Deletes || kind == kindEmail && !c.Confirm.Email {
-		return noConfirm
+	switch {
+	case emails:
+		return kindEmail
+	case deletes:
+		return kindDelete
 	}
-	return kind
+	return kindWrite
+}
+
+// asks reports whether FREEAGENT_CONFIRM asks about this kind of change.
+func (c *Context) asks(kind changeKind) bool {
+	switch kind {
+	case kindWrite:
+		return c.Confirm.Writes
+	case kindDelete:
+		return c.Confirm.Deletes
+	case kindEmail:
+		return c.Confirm.Email
+	}
+	return false
+}
+
+// fingerprints lists the previewed requests' fingerprints, in order.
+func fingerprints(reqs []*freeagent.Intercepted) []string {
+	out := make([]string, len(reqs))
+	for i, r := range reqs {
+		out[i] = r.Fingerprint()
+	}
+	return out
 }
 
 func errorResult(msg string) *mcp.CallToolResult {
@@ -221,15 +269,11 @@ func errorResult(msg string) *mcp.CallToolResult {
 // runs the handler; confirm calls it as a dry run to build what the user sees.
 func (c *Context) confirm(ctx context.Context, d Def, req *mcp.CallToolRequest, preview func(context.Context) error) *mcp.CallToolResult {
 	call := freeagent.CallFrom(ctx)
-	if c.confirmer == nil || call == nil || call.DryRun() || req == nil || req.Params == nil {
+	if c.confirmer == nil || !c.Confirm.Any() || call == nil || call.DryRun() || req == nil || req.Params == nil {
 		return nil
 	}
 	args := parseArgs(req.Params.Arguments)
 	if d.Reads != nil && d.Reads(args) {
-		return nil
-	}
-	kind := c.confirmKind(d, args)
-	if kind == noConfirm {
 		return nil
 	}
 	hash := argsHash(args)
@@ -238,6 +282,9 @@ func (c *Context) confirm(ctx context.Context, d Def, req *mcp.CallToolRequest, 
 		s, err := c.confirmer.open(req.Params.RequestState, "confirm", d.Name)
 		if err == nil && s.Args != hash {
 			err = errStaleAnswer
+		}
+		if err == nil && !c.confirmer.use(s.Nonce) {
+			err = errors.New("this answer has already been used. Call the tool again to ask the user again")
 		}
 		if err != nil {
 			noteConfirmation(ctx, "invalid")
@@ -250,11 +297,11 @@ func (c *Context) confirm(ctx context.Context, d Def, req *mcp.CallToolRequest, 
 		}
 		switch action {
 		case "accept":
-			if t, _ := res.Content[trustField].(bool); t && kind == kindWrite {
+			if t, _ := res.Content[trustField].(bool); t && changeKind(s.Kind) == kindWrite {
 				c.confirmer.trust()
 			}
 			noteConfirmation(ctx, "accepted")
-			call.Expect(s.Request)
+			call.Expect(s.Requests)
 			return nil
 		case "decline":
 			noteConfirmation(ctx, "declined")
@@ -265,15 +312,7 @@ func (c *Context) confirm(ctx context.Context, d Def, req *mcp.CallToolRequest, 
 		}
 	}
 
-	if kind == kindWrite && c.confirmer.trusted() {
-		noteConfirmation(ctx, "trusted")
-		return nil
-	}
-	if !canElicitForm(req) {
-		noteConfirmation(ctx, "unavailable")
-		return errorResult("Nothing was changed: this change needs the user's go-ahead, but the MCP client can't ask for it: it doesn't support elicitation, or (over HTTP) it uses an MCP version before 2026-07-28. Changes can only be made without asking if the server is started with FREEAGENT_CONFIRM=none.")
-	}
-
+	// The preview shows what the call would send, which also says what kind of change it is.
 	pc := &freeagent.Call{}
 	pc.SetDryRun()
 	err := preview(freeagent.WithCall(ctx, pc))
@@ -283,17 +322,31 @@ func (c *Context) confirm(ctx context.Context, d Def, req *mcp.CallToolRequest, 
 			return errorResult(err.Error())
 		}
 		// The tool wouldn't change anything, so it runs without asking, but mustn't send a change.
-		call.Expect("")
+		call.Expect(nil)
 		return nil
+	}
+	reqs := append([]*freeagent.Intercepted{first}, pc.Later()...)
+	kind := changeKindOf(d, reqs)
+	if !c.asks(kind) {
+		return nil
+	}
+	if kind == kindWrite && c.confirmer.trusted() {
+		noteConfirmation(ctx, "trusted")
+		call.Expect(fingerprints(reqs)) // writes only: the call can't turn into a deletion or an email
+		return nil
+	}
+	if !canElicitForm(req) {
+		noteConfirmation(ctx, "unavailable")
+		return errorResult("Nothing was changed: this change needs the user's go-ahead, but the MCP client can't ask for it: it doesn't support elicitation, or (over HTTP) it uses an MCP version before 2026-07-28. Changes can only be made without asking if the server is started with FREEAGENT_CONFIRM=none.")
 	}
 	noteConfirmation(ctx, "asked")
 	return &mcp.CallToolResult{
 		InputRequests: mcp.InputRequestMap{confirmKey: &mcp.ElicitParams{
 			Mode:            "form",
-			Message:         c.confirmMessage(d, kind, first, pc.Later()),
+			Message:         c.confirmMessage(d, kind, reqs),
 			RequestedSchema: confirmSchema(kind),
 		}},
-		RequestState: c.confirmer.seal(sealed{Use: "confirm", Tool: d.Name, Args: hash, Request: first.Fingerprint()}),
+		RequestState: c.confirmer.seal(sealed{Use: "confirm", Tool: d.Name, Args: hash, Requests: fingerprints(reqs), Kind: int(kind), Nonce: nonce()}),
 	}
 }
 
@@ -314,9 +367,13 @@ func confirmSchema(kind changeKind) map[string]any {
 // maxConfirmLines caps the fields a confirmation lists.
 const maxConfirmLines = 30
 
-// confirmMessage describes a change for the user: the request, the fields it changes (or
-// sends), and any later requests the preview saw.
-func (c *Context) confirmMessage(d Def, kind changeKind, first *freeagent.Intercepted, later []*freeagent.Intercepted) string {
+// maxConfirmRequests caps the requests a confirmation shows the fields of; any more are
+// still listed.
+const maxConfirmRequests = 10
+
+// confirmMessage describes a change for the user: every request it sends, with the fields
+// each one changes (or sends).
+func (c *Context) confirmMessage(d Def, kind changeKind, reqs []*freeagent.Intercepted) string {
 	var b strings.Builder
 	switch kind {
 	case kindDelete:
@@ -326,13 +383,19 @@ func (c *Context) confirmMessage(d Def, kind changeKind, first *freeagent.Interc
 	default:
 		b.WriteString("Allow this change in FreeAgent?")
 	}
-	fmt.Fprintf(&b, "\n\n%s (%s)\n%s\n", d.Title, d.Name, c.describeRequest(first))
-	for i, l := range later {
-		if i == 5 {
-			fmt.Fprintf(&b, "…and %d more requests\n", len(later)-i)
-			break
+	fmt.Fprintf(&b, "\n\n%s (%s)\n", d.Title, d.Name)
+	if len(reqs) > 1 {
+		fmt.Fprintf(&b, "It sends %d requests:\n", len(reqs))
+	}
+	for i, r := range reqs {
+		if i > 0 {
+			b.WriteString("\n")
 		}
-		fmt.Fprintf(&b, "Then: %s %s\n", l.Method, l.Path)
+		if i < maxConfirmRequests {
+			b.WriteString(c.describeRequest(r) + "\n")
+		} else {
+			fmt.Fprintf(&b, "%s %s\n", r.Method, r.Path)
+		}
 	}
 	b.WriteString("\nNothing is sent to FreeAgent unless you accept.")
 	return b.String()
@@ -426,19 +489,18 @@ func (c *Context) flatten(prefix string, v any, out *[]string) {
 			c.flatten(fmt.Sprintf("%s[%d]", prefix, i), e, out)
 		}
 	default:
-		n := 100
-		if strings.HasSuffix(prefix, "body") || strings.HasSuffix(prefix, "message") {
-			n = 500 // enough to read an email before it goes to a customer
+		if text, ok := x.(string); ok && (strings.HasSuffix(prefix, "body") || strings.HasSuffix(prefix, "message")) && strings.TrimSpace(text) != "" {
+			// An email's text is shown whole, line by line, so the user reads what is sent.
+			lines := strings.Split(strings.TrimSpace(text), "\n")
+			*out = append(*out, prefix+":\n      "+strings.Join(lines, "\n      "))
+			return
 		}
-		*out = append(*out, prefix+": "+c.showN(x, n))
+		*out = append(*out, prefix+": "+c.show(x))
 	}
 }
 
 // show renders a value on one line: record URLs as paths, long text clipped, files summarised.
-func (c *Context) show(v any) string { return c.showN(v, 100) }
-
-// showN is show, clipping at n characters.
-func (c *Context) showN(v any, n int) string {
+func (c *Context) show(v any) string {
 	v = freeagent.ShortenFiles(v)
 	var s string
 	switch x := v.(type) {
@@ -459,8 +521,8 @@ func (c *Context) showN(v any, n int) string {
 	default:
 		s = fmt.Sprint(x)
 	}
-	if r := []rune(s); len(r) > n {
-		s = string(r[:n]) + "…"
+	if r := []rune(s); len(r) > 100 {
+		s = string(r[:100]) + "…"
 	}
 	return s
 }

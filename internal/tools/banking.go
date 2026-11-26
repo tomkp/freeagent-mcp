@@ -3,7 +3,9 @@ package tools
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"mime/multipart"
@@ -387,6 +389,12 @@ func registerBanking(c *Context) {
 			}
 			var buf bytes.Buffer
 			w := multipart.NewWriter(&buf)
+			// The boundary comes from the file, not chance, so the request the user confirms
+			// is byte for byte the one sent.
+			sum := sha256.Sum256(data)
+			if err := w.SetBoundary("freeagent-mcp-" + hex.EncodeToString(sum[:20])); err != nil {
+				return nil, err
+			}
 			part, err := w.CreateFormFile("statement", or(a.File.FileName, "statement.ofx"))
 			if err != nil {
 				return nil, err

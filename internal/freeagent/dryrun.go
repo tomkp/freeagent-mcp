@@ -38,10 +38,13 @@ type Call struct {
 	// later are requests stopped after the first, by a tool that carries on past a
 	// stopped request to preview a second step.
 	later []*Intercepted
-	// expect, when set, is the fingerprint the first request that changes something must
-	// have: the one the user confirmed. "" means no change was previewed, so none may be sent.
-	expect  *string
-	checked bool
+	// expecting means only the requests in expect may change something, in that order: the
+	// ones the user confirmed. checked counts those sent so far, and refused is set once one
+	// didn't match, after which nothing more is sent.
+	expecting bool
+	expect    []string
+	checked   int
+	refused   bool
 }
 
 // SentRequest is a request that changes something, as sent to FreeAgent.
@@ -93,27 +96,28 @@ func Fingerprint(method, path string, q Query, body any) string {
 // the user confirmed.
 var ErrNotConfirmed = errors.New("nothing was sent: the request is no longer the one that was confirmed (the data in FreeAgent may have changed since the preview). Call the tool again to see a new preview")
 
-// Expect makes the first request of the call that changes something wait for a match with
-// fingerprint, the request the user confirmed; any other is refused with ErrNotConfirmed.
-// An empty fingerprint means the preview changed nothing, so no change may be sent.
-// Requests after the first follow from it and the same confirmed arguments, so they go through.
-func (c *Call) Expect(fingerprint string) {
+// Expect limits the call to sending the requests with these fingerprints, in this order:
+// the ones the user confirmed. Any other request that changes something, and any request
+// after one that didn't match, is refused with ErrNotConfirmed. An empty list means the
+// preview changed nothing, so no change may be sent.
+func (c *Call) Expect(fingerprints []string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.expect = &fingerprint
+	c.expecting, c.expect = true, fingerprints
 }
 
 // check is called before a request that changes something is sent.
 func (c *Call) check(method, path string, q Query, body any) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.expect == nil || c.checked {
+	if !c.expecting {
 		return nil
 	}
-	c.checked = true
-	if *c.expect == "" || Fingerprint(method, path, q, body) != *c.expect {
+	if c.refused || c.checked >= len(c.expect) || Fingerprint(method, path, q, body) != c.expect[c.checked] {
+		c.refused = true
 		return ErrNotConfirmed
 	}
+	c.checked++
 	return nil
 }
 

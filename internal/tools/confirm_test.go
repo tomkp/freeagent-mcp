@@ -3,6 +3,7 @@ package tools
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -220,24 +221,112 @@ func TestConfirmIsAudited(t *testing.T) {
 }
 
 func TestConfirmKinds(t *testing.T) {
-	c := &Context{Tools: config.Tools{Confirm: config.Confirm{Writes: true, Email: true}}}
+	req := func(method, path string, body any) *freeagent.Intercepted {
+		return &freeagent.Intercepted{Method: method, Path: path, Body: body}
+	}
 	raw := Def{Name: "freeagent_api_request", Writes: true}
 	for _, tc := range []struct {
 		d    Def
-		args map[string]any
+		reqs []*freeagent.Intercepted
 		want changeKind
 	}{
-		{Def{Gate: Write}, nil, kindWrite},
-		{Def{Gate: Delete}, nil, noConfirm}, // deletes aren't confirmed here
-		{Def{Gate: Email}, nil, kindEmail},
-		{Def{Gate: Read}, nil, noConfirm},
-		{raw, map[string]any{"method": "POST", "path": "/contacts"}, kindWrite},
-		{raw, map[string]any{"method": "POST", "path": "/invoices/1/send_email"}, kindEmail},
-		{raw, map[string]any{"method": "delete", "path": "/contacts/1"}, noConfirm},
+		{Def{Gate: Write}, []*freeagent.Intercepted{req("POST", "/contacts", map[string]any{"contact": map[string]any{}})}, kindWrite},
+		{Def{Gate: Delete}, []*freeagent.Intercepted{req("DELETE", "/contacts/1", nil)}, kindDelete},
+		{Def{Gate: Email}, []*freeagent.Intercepted{req("POST", "/invoices/1/send_email", nil)}, kindEmail},
+		// What a Write tool sends decides: removing lines is a deletion, scheduling an invoice
+		// or turning on FreeAgent's emails is an email.
+		{Def{Gate: Write}, []*freeagent.Intercepted{req("PUT", "/invoices/1", map[string]any{"invoice": map[string]any{"invoice_items": []any{map[string]any{"id": 3, "_destroy": 1}}}})}, kindDelete},
+		{Def{Gate: Write}, []*freeagent.Intercepted{req("PUT", "/invoices/1/transitions/mark_as_scheduled", nil)}, kindEmail},
+		{Def{Gate: Write}, []*freeagent.Intercepted{req("PUT", "/invoices/1", map[string]any{"invoice": map[string]any{"send_reminder_emails": true}})}, kindEmail},
+		{Def{Gate: Write}, []*freeagent.Intercepted{req("PUT", "/estimates/3", nil), req("DELETE", "/estimate_items/7", nil)}, kindDelete},
+		{raw, []*freeagent.Intercepted{req("POST", "/contacts", nil)}, kindWrite},
+		{raw, []*freeagent.Intercepted{req("DELETE", "/contacts/1", nil)}, kindDelete},
 	} {
-		if got := c.confirmKind(tc.d, tc.args); got != tc.want {
-			t.Errorf("%+v %v: %v, want %v", tc.d, tc.args, got, tc.want)
+		if got := changeKindOf(tc.d, tc.reqs); got != tc.want {
+			t.Errorf("%+v %v: %v, want %v", tc.d, tc.reqs[0], got, tc.want)
 		}
+	}
+}
+
+func TestConfirmTrustDoesntCoverEmailsOrDeletionsByWriteTools(t *testing.T) {
+	u := &user{answer: func(p *mcp.ElicitParams) *mcp.ElicitResult {
+		return &mcp.ElicitResult{Action: "accept", Content: map[string]any{trustField: true}}
+	}}
+	e := newConfirmEnv(t, u, "")
+	e.call("freeagent_create_contact", map[string]any{"organisation_name": "One Ltd"}) // trusted from here
+	e.mock.On("PUT", "/invoices/5/transitions/mark_as_scheduled", fatest.JSON(map[string]any{}))
+	e.call("freeagent_mark_invoice", map[string]any{"id": 5, "status": "scheduled"})
+	e.mock.On("GET", "/invoices/5", fatest.JSON(map[string]any{"invoice": map[string]any{"url": e.mock.Ref("invoices", 5), "status": "Draft"}}))
+	e.call("freeagent_update_invoice", map[string]any{"id": 5, "remove_item_ids": []any{12}})
+	if u.count() != 3 {
+		t.Fatalf("asked %d times, want 3", u.count())
+	}
+	if !strings.Contains(u.asked[1].Message, "send this email") || !strings.Contains(u.asked[2].Message, "deletion") {
+		t.Errorf("messages:\n%s\n---\n%s", u.asked[1].Message, u.asked[2].Message)
+	}
+}
+
+func TestConfirmShowsAndSendsEveryRequest(t *testing.T) {
+	u := &user{answer: accept}
+	e := newConfirmEnv(t, u, "")
+	e.mock.On("GET", "/estimates/3", fatest.JSON(map[string]any{"estimate": map[string]any{"url": e.mock.Ref("estimates", 3), "notes": "old", "status": "Draft"}}))
+	e.mock.On("DELETE", "/estimate_items/[0-9]+", fatest.JSON(map[string]any{}))
+	e.call("freeagent_update_estimate", map[string]any{"id": 3, "comments": "new", "remove_item_ids": []any{7, 8}})
+	msg := u.asked[0].Message
+	for _, want := range []string{"deletion", "It sends 3 requests", "PUT /estimates/3", "notes: old → new", "DELETE /estimate_items/7", "DELETE /estimate_items/8"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("message lacks %q:\n%s", want, msg)
+		}
+	}
+	if e.mock.Count("PUT", "/estimates/3") != 1 || e.mock.Count("DELETE", "/estimate_items/7") != 1 || e.mock.Count("DELETE", "/estimate_items/8") != 1 {
+		t.Errorf("requests: %v", e.mock.Requests())
+	}
+}
+
+func TestConfirmUploadsAStatementFile(t *testing.T) {
+	u := &user{answer: accept}
+	e := newConfirmEnv(t, u, "")
+	e.mock.On("POST", "/bank_transactions/statement", fatest.JSON(map[string]any{}))
+	ofx := base64.StdEncoding.EncodeToString([]byte("OFXHEADER:100\nDATA:OFXSGML\n"))
+	e.call("freeagent_upload_bank_statement", map[string]any{"bank_account_id": 1, "file": map[string]any{"filename": "statement.ofx", "content_base64": ofx}})
+	if u.count() != 1 || e.mock.Count("POST", "/bank_transactions/statement") != 1 {
+		t.Errorf("asked %d times, uploaded %d", u.count(), e.mock.Count("POST", "/bank_transactions/statement"))
+	}
+}
+
+func TestConfirmAnswerIsSingleUse(t *testing.T) {
+	m := fatest.New()
+	t.Cleanup(m.Server.Close)
+	cfg := m.Config(filepath.Join(t.TempDir(), "tokens.json"))
+	cfg.AccessToken = fatest.AccessToken
+	client, err := freeagent.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := config.AllTools()
+	o.APIURL = m.URL()
+	o.Confirm = config.Confirm{Writes: true, Deletes: true, Email: true}
+	// The test answers by hand, as a client on protocol 2026-07-28 does.
+	session := connectWith(t, client, o, &mcp.ClientOptions{
+		ElicitationHandler: (&user{answer: accept}).handle,
+		MultiRoundTrip:     &mcp.MultiRoundTripOptions{Disabled: true},
+	}, "")
+	ctx := context.Background()
+	args := map[string]any{"organisation_name": "Example Ltd"}
+	first, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "freeagent_create_contact", Arguments: args})
+	if err != nil || !first.NeedsInput() || first.InputRequests[confirmKey] == nil {
+		t.Fatalf("%v %+v", err, first)
+	}
+	answered := &mcp.CallToolParams{Name: "freeagent_create_contact", Arguments: args,
+		InputResponses: mcp.InputResponseMap{confirmKey: &mcp.ElicitResult{Action: "accept"}}, RequestState: first.RequestState}
+	for i, wantError := range []bool{false, true} {
+		res, err := session.CallTool(ctx, answered)
+		if err != nil || res.IsError != wantError {
+			t.Errorf("answer used %d times: %v %+v", i+1, err, res)
+		}
+	}
+	if n := m.Count("POST", "/contacts"); n != 1 {
+		t.Errorf("created %d contacts from one answer", n)
 	}
 }
 
@@ -343,14 +432,118 @@ func freePort(t *testing.T) int {
 func TestConfirmShowsTheEmail(t *testing.T) {
 	u := &user{answer: accept}
 	e := newConfirmEnv(t, u, "")
-	long := strings.Repeat("Please find attached invoice INV-001. ", 8)
+	long := strings.Repeat("Please find attached invoice INV-001, which is due in 30 days. ", 30)
 	e.mock.On("POST", "/invoices/1/send_email", fatest.JSON(map[string]any{}))
-	e.call("freeagent_email_invoice", map[string]any{"id": 1, "to": "client@example.com", "subject": "Invoice INV-001", "body": long})
+	e.call("freeagent_email_invoice", map[string]any{"id": 1, "to": "client@example.com", "subject": "Invoice INV-001", "body": "Hello,\n\n" + long + "\n\nThanks"})
 	if u.count() != 1 {
 		t.Fatalf("asked %d times", u.count())
 	}
 	msg := u.asked[0].Message
-	if !strings.Contains(msg, "Allow FreeAgent to send this email?") || !strings.Contains(msg, "to: client@example.com") || !strings.Contains(msg, strings.TrimSpace(long[:250])) {
+	// The whole email, line by line.
+	if !strings.Contains(msg, "Allow FreeAgent to send this email?") || !strings.Contains(msg, "to: client@example.com") ||
+		!strings.Contains(msg, "Hello,\n") || !strings.Contains(msg, strings.TrimSpace(long)) || !strings.Contains(msg, "Thanks") {
 		t.Errorf("message:\n%s", msg)
+	}
+}
+
+// loginEnv is a client with its own token file whose redirect URI is on a free local port.
+func loginEnv(t *testing.T) (*fatest.Mock, config.FreeAgent, func() *freeagent.Client) {
+	m := fatest.New()
+	t.Cleanup(m.Server.Close)
+	cfg := m.Config("")
+	cfg.RedirectURI = fmt.Sprintf("http://127.0.0.1:%d/callback", freePort(t))
+	return m, cfg, func() *freeagent.Client {
+		c := cfg
+		c.TokenFile = filepath.Join(t.TempDir(), "tokens.json")
+		client, err := freeagent.New(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return client
+	}
+}
+
+func redirect(t *testing.T, redirectURI, code, state string) int {
+	t.Helper()
+	resp, err := http.Get(redirectURI + "?code=" + code + "&state=" + state)
+	if err != nil {
+		return 0 // nothing listening
+	}
+	resp.Body.Close()
+	return resp.StatusCode
+}
+
+func TestStartingAgainReplacesTheLogin(t *testing.T) {
+	m, cfg, newClient := loginEnv(t)
+	o := config.AllTools()
+	o.APIURL = m.URL()
+	client := newClient()
+	e := &testEnv{t: t, mock: m, client: client, session: connect(t, client, o)}
+	stateOf := func(out map[string]any) string {
+		u, _ := url.Parse(out["url"].(string))
+		return u.Query().Get("state")
+	}
+	first := stateOf(e.call("freeagent_start_auth", nil))
+	out := e.call("freeagent_start_auth", nil)
+	if !strings.Contains(out["next_step"].(string), "finishes by itself") {
+		t.Fatalf("the second login isn't listening: %v", out["next_step"])
+	}
+	if got := redirect(t, cfg.RedirectURI, m.IssueCode(), first); got != http.StatusBadRequest {
+		t.Errorf("the replaced login's redirect: HTTP %d", got)
+	}
+	if got := redirect(t, cfg.RedirectURI, m.IssueCode(), stateOf(out)); got != http.StatusOK {
+		t.Errorf("the new login's redirect: HTTP %d", got)
+	}
+	for i := 0; !client.Auth.HasCredentials(); i++ {
+		if i == 200 {
+			t.Fatal("the redirect didn't finish the login")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestLoginLinkAnswers(t *testing.T) {
+	m, cfg, newClient := loginEnv(t)
+	log := filepath.Join(t.TempDir(), "audit.jsonl")
+	o := config.AllTools()
+	o.APIURL = m.URL()
+	o.AuditLog = log
+	caps := &mcp.ClientCapabilities{Elicitation: &mcp.ElicitationCapabilities{Form: &mcp.FormElicitationCapabilities{}, URL: &mcp.URLElicitationCapabilities{}}}
+	var state string
+	connectAs := func(protocol, action string) *testEnv {
+		client := newClient()
+		u := &user{answer: func(p *mcp.ElicitParams) *mcp.ElicitResult {
+			pu, _ := url.Parse(p.URL)
+			state = pu.Query().Get("state")
+			if action == "accept" {
+				// The user takes a while to approve: the call waits for the redirect.
+				go func() {
+					time.Sleep(100 * time.Millisecond)
+					redirect(t, cfg.RedirectURI, m.IssueCode(), state)
+				}()
+			}
+			return &mcp.ElicitResult{Action: action}
+		}}
+		return &testEnv{t: t, mock: m, client: client, session: connectWith(t, client, o, &mcp.ClientOptions{ElicitationHandler: u.handle, Capabilities: caps}, protocol)}
+	}
+
+	// Accepting waits for the redirect, and the login is audited on both protocols.
+	for _, protocol := range protocols {
+		if out := connectAs(protocol, "accept").call("freeagent_start_auth", nil); out["logged_in"] != true {
+			t.Errorf("%s: %v", or(protocol, "latest"), out)
+		}
+	}
+	data, err := os.ReadFile(log)
+	if err != nil || strings.Count(string(data), `"tool":"freeagent_start_auth"`) != 2 {
+		t.Errorf("audit log: %s %v", data, err)
+	}
+
+	// Declining stops listening, so approving later doesn't log in after all.
+	e := connectAs("", "decline")
+	if out := e.call("freeagent_start_auth", nil); out["logged_in"] != false || !strings.Contains(fmt.Sprint(out["note"]), "cancelled") {
+		t.Errorf("declined: %v", out)
+	}
+	if got := redirect(t, cfg.RedirectURI, m.IssueCode(), state); got != 0 {
+		t.Errorf("still listening after a decline: HTTP %d", got)
 	}
 }
