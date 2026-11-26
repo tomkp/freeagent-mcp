@@ -1,0 +1,7 @@
+/bin/
+/dist/
+.env
+.env.*
+!example.env
+tokens*.json
+sandbox-check-report.json

@@ -1,0 +1,9 @@
+.git
+.env
+.claude
+bin
+docs
+.github
+dist
+*.md
+tokens*.json

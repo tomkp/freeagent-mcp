@@ -1,0 +1,29 @@
+# Copy example.env to .env and fill it in (MCP_AUTH_TOKEN is required), then:
+#   docker compose run --rm -p 127.0.0.1:8976:8976 freeagent-mcp login   # once, to log in to FreeAgent
+#   docker compose up -d
+# The login port is published on loopback only: if your browser is on another
+# machine, paste the URL from its address bar into the terminal instead.
+services:
+  freeagent-mcp:
+    build: .
+    container_name: freeagent-mcp
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      # Every request needs MCP_AUTH_TOKEN. If only this machine's clients use
+      # the server, publish it on loopback instead: "127.0.0.1:8080:8080".
+      - "8080:8080"
+    volumes:
+      - freeagent-data:/data
+      # For attachments by file_path and downloads with save_to, mount a folder
+      # and set FREEAGENT_FILES_DIR=/files in .env:
+      # - ./files:/files
+      # For an audit log file, mount a writable folder (owned by UID 65532) and set
+      # FREEAGENT_AUDIT_LOG=/audit/freeagent-mcp.jsonl in .env (or use FREEAGENT_AUDIT_LOG=stderr):
+      # - ./audit:/audit
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  freeagent-data:
