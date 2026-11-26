@@ -12,7 +12,7 @@ The server checks the configuration at startup and exits with a clear message if
 | `FREEAGENT_CLIENT_SECRET` | **required to log in** | The app's OAuth secret. FreeAgent needs it for every token request (sent with HTTP Basic). |
 | `FREEAGENT_SANDBOX` | `false` | Use the sandbox (`https://api.sandbox.freeagent.com/v2`). Sandbox apps only work against the sandbox, and production apps only against production. The default token file is then `tokens-sandbox.json`, so the two logins don't mix. |
 | `FREEAGENT_REDIRECT_URI` | `http://localhost:8976/callback` | Where FreeAgent sends the browser after you click **Approve**. It must be one of your app's redirect URIs. |
-| `FREEAGENT_LOGIN_LISTEN` | the redirect URI's port on `127.0.0.1` (`0.0.0.0:8976` in the image) | The address `freeagent-mcp login` listens on to catch the redirect. It only accepts the redirect for the login it started (the `state` must match) and stops when the login finishes. |
+| `FREEAGENT_LOGIN_LISTEN` | the redirect URI's port on `127.0.0.1` (`0.0.0.0:8976` in the image) | The address `freeagent-mcp login` and the `freeagent_start_auth` tool listen on to catch the redirect. They only accept the redirect for the login they started (the `state` must match) and stop when the login finishes or after 15 minutes. |
 | `FREEAGENT_TOKEN_FILE` | `~/.config/freeagent-mcp/tokens.json` (`/data/tokens.json` in the image) | Where tokens are saved, readable only by the server's user. It must be writable and survive restarts. If `XDG_CONFIG_HOME` is set, the default is under it. |
 | `FREEAGENT_REFRESH_TOKEN` | | A refresh token to start from instead of logging in. It's saved to the token file and replaced as it rotates; a different value later takes over again. |
 | `FREEAGENT_ACCESS_TOKEN` | | A fixed access token, used until FreeAgent rejects it (they last an hour). Handy for a quick test. |
@@ -22,9 +22,9 @@ The server checks the configuration at startup and exits with a clear message if
 
 ### How login works
 
-1. `freeagent-mcp login` (or the `freeagent_start_auth` tool) prints a URL on FreeAgent's `approve_app` page.
+1. `freeagent-mcp login` (or the `freeagent_start_auth` tool) gives you a link to FreeAgent's `approve_app` page. MCP clients that can open links (URL-mode elicitation, such as Claude Code) show it to you themselves, so the link never passes through the model; otherwise the assistant passes it on.
 2. You log in to FreeAgent and click **Approve**. FreeAgent redirects the browser to `FREEAGENT_REDIRECT_URI` with a one-time code.
-3. The command catches the redirect (or you paste the URL from the address bar, or pass it to `freeagent_complete_auth`), checks its `state`, and exchanges the code for an access token (valid for an hour) and a refresh token.
+3. The server catches the redirect on `FREEAGENT_LOGIN_LISTEN` (or you paste the URL from the address bar into the terminal, or the assistant passes it to `freeagent_complete_auth`), checks its `state`, and exchanges the code for an access token (valid for an hour) and a refresh token.
 4. Tokens are saved to the token file. When the access token expires, the server refreshes it; FreeAgent returns a new refresh token each time, which is saved before the new access token is used. Refreshes are serialised within the process and, with a lock file, across processes sharing the token file.
 
 The login has the permissions of the FreeAgent user who approved it: FreeAgent's OAuth has no scopes. See [Security](security.md).
@@ -40,9 +40,20 @@ The login has the permissions of the FreeAgent user who approved it: FreeAgent's
 | `FREEAGENT_ALLOW_EMAIL` | `false` | Also register the tools that email invoices, estimates and credit notes, and allow scheduling invoice emails and turning on FreeAgent's new-invoice, reminder and thank-you emails. Needs writes. |
 | `FREEAGENT_TOOLSETS` | `all` | Comma-separated toolsets to expose: `account`, `reference`, `contacts`, `invoices`, `estimates`, `bills`, `expenses`, `banking`, `projects`, `accounting`, `raw`. `all` means every toolset except `raw`; add it by name (`all,raw`). Fewer tools keep the model's context small. |
 | `FREEAGENT_FILES_DIR` | | A directory tools may read files from (`file_path` for receipts and statements) and save downloads to (`save_to`). Unset, both are refused and files travel as base64. |
+| `FREEAGENT_CONFIRM` | `all` | Which changes wait for your go-ahead in a dialog of the MCP client: `all`, `none`, or a comma-separated list of `writes`, `deletes` and `email`. See [Confirming changes](#confirming-changes). |
 | `FREEAGENT_AUDIT_LOG` | | Log every call of a tool that changes something as JSON Lines: an absolute file path (created with mode 0600) or `stderr`. Dry runs are logged too, marked `"dry_run": true`. Secrets and file contents are redacted. |
 | `FREEAGENT_RAW_ALLOWED_PATHS` | | Limit the raw API tool to these path prefixes, such as `/stock_items,/capital_assets`. |
 | `FREEAGENT_RAW_READ_ONLY` | `false` | Keep the raw API tool to GET requests even when writes are on. |
+
+### Confirming changes
+
+With writes on, the server shows you each change before it sends it, and waits for you to accept or decline it in your MCP client (an MCP elicitation). The model can't answer for you: the answer comes from the client, and a call is only made with the exact request you saw. If FreeAgent's data changes between the preview and your answer, so that the request would be different, nothing is sent and the assistant has to ask again.
+
+- The dialog shows the tool, the request (such as `PUT /bank_transaction_explanations/123`) and the fields it changes, as `category: /categories/285 → /categories/250` for an update. Deletions show the record they remove, and emails their recipients and message.
+- For writes (not deletions or emails), **Don't ask again for 15 minutes** lets further writes go ahead without a dialog, for working through many transactions at once.
+- `FREEAGENT_CONFIRM` sets which kinds of change ask: by the tool's switch (`FREEAGENT_ALLOW_WRITES`, `_DELETES` or `_EMAIL`), and for the raw API tool by its method and path.
+- Clients that can't show a dialog can't make the changes that need one: the tool says so, and nothing changes. Over HTTP the client must use MCP version 2026-07-28 or later. To make changes without asking (for example in scripts), set `FREEAGENT_CONFIRM=none`.
+- `dry_run: true` previews without asking. The audit log records each answer as `confirmation`: `accepted`, `trusted` (within 15 minutes of accepting), `declined`, `cancelled` or `unavailable`.
 
 ## MCP transport
 

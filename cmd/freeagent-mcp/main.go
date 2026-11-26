@@ -16,7 +16,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"os/signal"
 	"strconv"
@@ -160,29 +159,15 @@ func login() error {
 	}
 
 	results := make(chan string, 2)
-	redirect, _ := url.Parse(cfg.FreeAgent.RedirectURI)
-	if host := redirect.Hostname(); host == "127.0.0.1" || host == "localhost" || host == "::1" {
-		// localhost may resolve to either loopback address in the browser, so listen on both.
-		listens := []string{net.JoinHostPort(host, redirect.Port())}
-		if host == "localhost" {
-			listens = []string{net.JoinHostPort("127.0.0.1", redirect.Port()), net.JoinHostPort("::1", redirect.Port())}
-		}
-		if l := os.Getenv("FREEAGENT_LOGIN_LISTEN"); l != "" {
-			listens = []string{l}
-		}
-		handler := callbackMux(redirect.Path, client.Auth, results)
-		for i, listen := range listens {
-			srv := &http.Server{Addr: listen, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
-			ln, err := net.Listen("tcp", listen)
-			if err != nil {
-				if i == 0 {
-					log.Printf("Could not listen on %s for the redirect (%v); paste the URL instead.", listen, err)
-				}
-				continue
+	if catcher, err := client.Auth.CatchRedirect(start.State); err != nil {
+		log.Printf("%v; paste the URL instead.", err)
+	} else {
+		defer catcher.Close()
+		go func() {
+			if u, ok := <-catcher.Results(); ok {
+				results <- u
 			}
-			go func() { _ = srv.Serve(ln) }()
-			defer srv.Close()
-		}
+		}()
 	}
 
 	env := "FreeAgent"
@@ -230,35 +215,6 @@ func login() error {
 		fmt.Fprintln(os.Stderr, "Warning: no refresh token was issued. You'll need to log in again within the hour.")
 	}
 	return nil
-}
-
-// callbackMux catches the browser's redirect back from FreeAgent at path. Only a
-// redirect carrying the state of a login this process started (and that hasn't
-// expired) is passed on, so other pages or local processes can't feed it a
-// code or an error.
-func callbackMux(path string, auth *freeagent.Auth, results chan<- string) *http.ServeMux {
-	if path == "" {
-		path = "/" // a redirect URI such as http://127.0.0.1:8976 has no path
-	}
-	mux := http.NewServeMux()
-	mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
-		q := r.URL.Query()
-		if !auth.PendingState(q.Get("state")) {
-			http.Error(w, "This isn't the redirect for the login freeagent-mcp is waiting for (the state is missing, doesn't match or has expired).", http.StatusBadRequest)
-			return
-		}
-		if q.Get("code") == "" && q.Get("error") == "" {
-			http.Error(w, "No authorisation code in this request.", http.StatusBadRequest)
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		fmt.Fprint(w, `<!doctype html><meta charset="utf-8"><title>freeagent-mcp</title><body style="font-family:system-ui;padding:3rem;max-width:36rem"><h1>Thanks!</h1><p>freeagent-mcp received the authorisation. You can close this tab and go back to the terminal.</p>`)
-		select {
-		case results <- r.URL.String():
-		default: // a result is already waiting
-		}
-	})
-	return mux
 }
 
 func status() error {

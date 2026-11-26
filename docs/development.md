@@ -17,7 +17,7 @@ make docs-check   # CI's check that docs/tools.md matches the code
 | `internal/config/` | Environment variables to a `Config` |
 | `internal/freeagent/` | The API client: OAuth (`auth.go`), requests, rate limiting and paging (`client.go`), dry runs and diffs (`dryrun.go`), JSON helpers (`format.go`) |
 | `internal/freeagent/fatest/` | A mock FreeAgent API and OAuth server for tests |
-| `internal/tools/` | The MCP tools, one file per area, plus the guard middleware (`guard.go`), access checks on request bodies and local files (`guards.go`), list arguments (`list.go`) and prompts (`prompts.go`) |
+| `internal/tools/` | The MCP tools, one file per area, plus the guard middleware (`guard.go`), confirmations (`confirm.go`), logging in from the assistant (`login.go`), access checks on request bodies and local files (`guards.go`), list arguments (`list.go`) and prompts (`prompts.go`) |
 | `internal/httpserver/` | Streamable HTTP with bearer auth and a Host/Origin allow-list |
 
 ## How a tool call flows
@@ -25,7 +25,8 @@ make docs-check   # CI's check that docs/tools.md matches the code
 1. The MCP SDK validates the arguments against the schema inferred from the tool's input struct (`jsonschema` tags become descriptions; `omitempty` makes an argument optional).
 2. For a tool that changes things, `guardMiddleware` puts a `freeagent.Call` in the context. In a dry run the client stops every non-GET request and records it; GETs still go through, so an update can be previewed as a diff of the fetched record.
 3. The handler builds the request. Records are referred to by URL in FreeAgent (`https://api.freeagent.com/v2/contacts/1`); tools take numeric IDs and turn them into URLs with `c.url` and `c.ref`, and summaries turn URLs back into IDs with `fa.ID`. Categories are referred to by nominal code (`fa.RefID`, which keeps leading zeros).
-4. The audit log records the call once it's done.
+4. With `FREEAGENT_CONFIRM`, `add`'s wrapper first runs the handler as a dry run and returns an input request (a form showing the change) instead of a result. The client asks the user and calls the tool again with the answer, with the `requestState` the server signed; for clients older than protocol 2026-07-28 the SDK asks and calls again itself. On accept the handler runs for real, and the client refuses to send a first change that differs from the one previewed (`Call.Expect`).
+5. The audit log records the call once it's done (a call still waiting for an answer isn't logged).
 
 ## Adding a tool
 
@@ -48,7 +49,7 @@ add(c, Def{
 - Run raw fields the model passes (`extra`, `changes`) through `c.checkFields`, which applies the email, delete and Direct Debit rules.
 - Use `c.create`, `c.update` and `c.remove` for the usual shapes: they wrap bodies in the resource key and make dry runs show a useful preview.
 - Mention other tools with `c.ifTool` when they may not be registered, so descriptions never point the model at a tool it can't call (`TestDescriptionsMentionOnlyRealTools` checks this).
-- Add a test against the mock in `internal/tools/tools_test.go`, run `make docs`, and add a line to `CHANGELOG.md`. The TypeScript port, [freeagent-mcp-ts](https://github.com/tomkp/freeagent-mcp-ts), defines the same tools; its `docs/tools.md` has the same format as this one, so `diff` shows where the two have drifted apart.
+- Add a test against the mock in `internal/tools/tools_test.go`, run `make docs`, and add a line to `CHANGELOG.md`.
 
 ## Testing against the FreeAgent sandbox
 

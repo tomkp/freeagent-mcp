@@ -6,15 +6,14 @@ All notable changes to this project are documented here. Tool names, arguments, 
 
 ### Added
 
-- First version: an MCP server for FreeAgent with 90 tools in 11 toolsets (account, reference, contacts, invoices, estimates, bills, expenses, banking, projects, accounting, raw) and 7 prompts.
+- First version: an MCP server for FreeAgent with 90 tools in 11 toolsets (account, reference, contacts, invoices, estimates, bills, expenses, banking, projects, accounting, raw) and 8 prompts.
 - OAuth 2.0 login (`freeagent-mcp login`, or the `freeagent_start_auth` and `freeagent_complete_auth` tools) with rotating refresh tokens saved atomically and refreshed under a cross-process lock; production and sandbox.
 - Read-only by default, with `FREEAGENT_ALLOW_WRITES`, `FREEAGENT_ALLOW_DELETES` and `FREEAGENT_ALLOW_EMAIL` switches enforced in request bodies and the raw API tool; `dry_run` previews with diffs; JSON Lines audit log.
 - Client-side rate limiting (120 requests a minute) and retries on `429` with `Retry-After`.
 - stdio and Streamable HTTP transports with bearer auth, a Host/Origin allow-list and a health endpoint; Docker image and compose file.
-
-### Changed
-
-- The experimental TypeScript port moved to a repository of its own, [freeagent-mcp-ts](https://github.com/tomkp/freeagent-mcp-ts).
+- Changes wait for your go-ahead: with writes on, the server shows each change in a dialog of the MCP client (the request and the fields it changes, the record a deletion removes, the email it sends) and only sends it if you accept. The answer comes from the client, not the model, and is tied to the exact request shown. Writes can be allowed for 15 minutes at a time. `FREEAGENT_CONFIRM` (`all` by default, `none`, or `writes`, `deletes` and `email`) chooses what asks; clients that can't ask can't make those changes.
+- The `review_guessed_explanations` prompt checks the bank transactions FreeAgent explained itself and marked for review: the category and VAT of each guess, judged on its merits rather than by last month's explanation, then approves or corrects them.
+- `freeagent_start_auth` listens for FreeAgent's redirect, so a login from the assistant finishes by itself once you click **Approve**. MCP clients that can open links show the link themselves, so it doesn't pass through the model. `freeagent_complete_auth` is only needed when the redirect can't reach the server.
 
 ### Fixed
 

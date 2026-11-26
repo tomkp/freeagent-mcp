@@ -1,6 +1,8 @@
 package tools
 
 import (
+	"strings"
+
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/tomkp/freeagent-mcp/internal/config"
@@ -22,6 +24,9 @@ func instructions(opts config.Tools) string {
 	if opts.AllowWrites {
 		s += "Write tools are enabled: confirm amounts, dates, categories and VAT treatment with the user before creating or changing records, and before marking invoices as sent. " +
 			"Tools that change things take dry_run: true to preview the request without sending it; use it to show the user what will change. "
+		if opts.Confirm.Any() {
+			s += "The server also asks the user to accept each change (" + confirmed(opts.Confirm) + ") in a dialog before sending it; if they decline, nothing changes, so don't retry unless they ask. "
+		}
 	} else {
 		s += "The server is read-only; write tools are disabled (FREEAGENT_ALLOW_WRITES=false). "
 	}
@@ -29,6 +34,20 @@ func instructions(opts config.Tools) string {
 		s += "Emailing customers is enabled: always show the user the recipients, subject and message, and get their go-ahead, before sending."
 	}
 	return s
+}
+
+// confirmed lists the kinds of change FREEAGENT_CONFIRM asks about.
+func confirmed(c config.Confirm) string {
+	var kinds []string
+	for _, k := range []struct {
+		on   bool
+		name string
+	}{{c.Writes, "creating and changing records"}, {c.Deletes, "deleting"}, {c.Email, "emailing customers"}} {
+		if k.on {
+			kinds = append(kinds, k.name)
+		}
+	}
+	return strings.Join(kinds, ", ")
 }
 
 // NewServer creates the MCP server with the tools and prompts allowed by opts.
@@ -40,7 +59,7 @@ func NewServer(client *freeagent.Client, opts config.Tools, registered map[strin
 	s := mcp.NewServer(&mcp.Implementation{Name: Name, Version: Version}, &mcp.ServerOptions{Instructions: instructions(opts)})
 	probe := &Context{Client: client, Tools: opts, available: map[string]bool{}, probe: true}
 	registerTools(probe)
-	c := &Context{Server: s, Client: client, Tools: opts, Registered: registered, guarded: map[string]guard{}, audit: newAuditLog(opts.AuditLog), available: probe.available}
+	c := &Context{Server: s, Client: client, Tools: opts, Registered: registered, guarded: map[string]guard{}, audit: newAuditLog(opts.AuditLog), available: probe.available, confirmer: newConfirmer()}
 	s.AddReceivingMiddleware(c.guardMiddleware)
 	registerTools(c)
 	registerPrompts(s)

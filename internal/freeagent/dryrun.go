@@ -10,7 +10,10 @@ package freeagent
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -35,6 +38,10 @@ type Call struct {
 	// later are requests stopped after the first, by a tool that carries on past a
 	// stopped request to preview a second step.
 	later []*Intercepted
+	// expect, when set, is the fingerprint the first request that changes something must
+	// have: the one the user confirmed. "" means no change was previewed, so none may be sent.
+	expect  *string
+	checked bool
 }
 
 // SentRequest is a request that changes something, as sent to FreeAgent.
@@ -53,6 +60,61 @@ type Intercepted struct {
 	Body   any
 	// Current is the record the request would change, when the call fetched it first.
 	Current any
+	// fingerprint identifies the request exactly (see Fingerprint).
+	fingerprint string
+}
+
+// Fingerprint returns what identifies the request: the same request, built again from the
+// same arguments and data, has the same fingerprint.
+func (i *Intercepted) Fingerprint() string { return i.fingerprint }
+
+// Fingerprint identifies a request that changes something by its method, path, query and
+// body, so a request can be checked against one a dry run previewed.
+func Fingerprint(method, path string, q Query, body any) string {
+	h := sha256.New()
+	fmt.Fprintf(h, "%s %s?%s\n", method, cleanPath(path), q.Encode())
+	if raw, ok := body.(*RawBody); ok {
+		fmt.Fprintf(h, "%s\n", raw.ContentType)
+		h.Write(raw.Data)
+	} else if body != nil {
+		// Decoded and encoded again, so the same content always gives the same bytes
+		// (object keys sorted, numbers as they were written).
+		if data, err := json.Marshal(body); err == nil {
+			if v, err := normalise(data); err == nil {
+				data, _ = json.Marshal(v)
+			}
+			h.Write(data)
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// ErrNotConfirmed is returned, without sending anything, for a request that isn't the one
+// the user confirmed.
+var ErrNotConfirmed = errors.New("nothing was sent: the request is no longer the one that was confirmed (the data in FreeAgent may have changed since the preview). Call the tool again to see a new preview")
+
+// Expect makes the first request of the call that changes something wait for a match with
+// fingerprint, the request the user confirmed; any other is refused with ErrNotConfirmed.
+// An empty fingerprint means the preview changed nothing, so no change may be sent.
+// Requests after the first follow from it and the same confirmed arguments, so they go through.
+func (c *Call) Expect(fingerprint string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.expect = &fingerprint
+}
+
+// check is called before a request that changes something is sent.
+func (c *Call) check(method, path string, q Query, body any) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.expect == nil || c.checked {
+		return nil
+	}
+	c.checked = true
+	if *c.expect == "" || Fingerprint(method, path, q, body) != *c.expect {
+		return ErrNotConfirmed
+	}
+	return nil
 }
 
 type fetched struct {
@@ -138,7 +200,7 @@ func (c *Call) intercept(method, path string, q Query, body any) error {
 			b, _ = normalise(data)
 		}
 	}
-	i := &Intercepted{Method: method, Path: path, Query: q, Body: b, Current: c.currentLocked(method, path)}
+	i := &Intercepted{Method: method, Path: path, Query: q, Body: b, Current: c.currentLocked(method, path), fingerprint: Fingerprint(method, path, q, body)}
 	if c.intercepted == nil {
 		c.intercepted = i
 	} else {

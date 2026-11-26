@@ -62,6 +62,22 @@ Show me the proposals as a table and wait for my go-ahead. Then explain the ones
 		},
 	},
 	{
+		name: "review_guessed_explanations", title: "Review FreeAgent's guesses",
+		description: "Check the bank transactions FreeAgent explained itself and marked for review (waiting for approval): the category and VAT of each, then approve or correct them.",
+		args: []*mcp.PromptArgument{
+			{Name: "bank_account", Description: "Which bank account (name or ID; default: every account)"},
+			{Name: "limit", Description: "How many transactions to go through (default 50)"},
+		},
+		text: func(a map[string]string) string {
+			return fmt.Sprintf(`Review the bank transactions FreeAgent explained itself and marked for review, waiting for my approval (bank account: %s), up to %s of them, oldest first.
+1. freeagent_list_bank_accounts, then freeagent_list_bank_transactions (view: marked_for_review, all: true) for the account(s). freeagent_get_bank_transaction shows each one's guessed explanation: its ID, category, VAT rate and description.
+2. FreeAgent guesses by copying how a similar transaction was explained before, so one wrong approval repeats every month. Judge each guess on its merits, not by the previous month: freeagent_list_bank_transaction_explanations shows how the same supplier was explained over time, and when that changed.
+3. Check the category with freeagent_list_categories, and the VAT rate against what the supplier actually charges: the VAT on the receipt or invoice is what counts. Suppliers outside the UK usually charge no UK VAT (0%%; whether reverse charge applies is a question for the accountant). If the company isn't VAT registered (freeagent_get_company), there's no VAT to reclaim. If I can give you the receipts or invoices, ask for the ones you need.
+4. Show me a table: date, amount, description, FreeAgent's guess, and your verdict (approve as it is, or change the category or VAT, with a one-line reason and how sure you are). Flag anything that might be personal, and any transaction in a period whose VAT return is already filed (freeagent_list_vat_returns), because changing its VAT changes a filed return.
+5. Wait for my go-ahead. Then approve each one I agree with by calling freeagent_update_bank_transaction_explanation with changes: {"marked_for_review": false}, with any corrected category or VAT in the same call, and report what was done.`, or(a["bank_account"], "all"), or(a["limit"], "50"))
+		},
+	},
+	{
 		name: "record_receipt", title: "Record a receipt or bill",
 		description: "Turn a receipt, bill or description of a purchase into a correctly categorised FreeAgent bill, expense claim or bank transaction explanation.",
 		args:        []*mcp.PromptArgument{{Name: "details", Description: "What was bought: supplier, date, amount, how it was paid (or attach the receipt image)", Required: true}},

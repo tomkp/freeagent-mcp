@@ -152,3 +152,27 @@ func TestFilesDirAndAuditLog(t *testing.T) {
 		t.Error("a relative audit log was accepted")
 	}
 }
+
+func TestConfirm(t *testing.T) {
+	for v, want := range map[string]Confirm{
+		"":                {Writes: true, Deletes: true, Email: true},
+		"all":             {Writes: true, Deletes: true, Email: true},
+		"none":            {},
+		"deletes, email":  {Deletes: true, Email: true},
+		"WRITES":          {Writes: true},
+		"delete,emails,,": {Deletes: true, Email: true},
+	} {
+		cfg, err := load(t, map[string]string{"FREEAGENT_CONFIRM": v})
+		if err != nil || cfg.Tools.Confirm != want {
+			t.Errorf("%q: %+v %v", v, cfg, err)
+		}
+	}
+	for _, v := range []string{"yes", "none,writes", "writes,sometimes"} {
+		if _, err := load(t, map[string]string{"FREEAGENT_CONFIRM": v}); err == nil || !strings.Contains(err.Error(), "FREEAGENT_CONFIRM") {
+			t.Errorf("%q: %v", v, err)
+		}
+	}
+	if AllTools().Confirm.Any() {
+		t.Error("AllTools asks for confirmation")
+	}
+}

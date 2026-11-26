@@ -353,6 +353,9 @@ func (c *Client) send(ctx context.Context, method, path string, q Query, body an
 		if call.DryRun() {
 			return nil, call.intercept(method, path, q, body)
 		}
+		if err := call.check(method, path, q, body); err != nil {
+			return nil, err
+		}
 		defer func() {
 			status := 0
 			if resp != nil {
