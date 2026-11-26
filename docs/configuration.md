@@ -47,11 +47,11 @@ The login has the permissions of the FreeAgent user who approved it: FreeAgent's
 
 ### Confirming changes
 
-With writes on, the server shows you each change before it sends it, and waits for you to accept or decline it in your MCP client (an MCP elicitation). The model can't answer for you: the answer comes from the client, and a call is only made with the exact request you saw. If FreeAgent's data changes between the preview and your answer, so that the request would be different, nothing is sent and the assistant has to ask again.
+With writes on, the server shows you each change before it sends it, and waits for you to accept or decline it in your MCP client (an MCP elicitation). The model can't answer for you: the answer comes from the client, it can only be used once, and a call only sends the exact requests you saw, in order. If FreeAgent's data changes between the preview and your answer, so that a request would be different, it isn't sent and the assistant has to ask again.
 
-- The dialog shows the tool, the request (such as `PUT /bank_transaction_explanations/123`) and the fields it changes, as `category: /categories/285 → /categories/250` for an update. Deletions show the record they remove, and emails their recipients and message.
+- The dialog shows the tool, each request (such as `PUT /bank_transaction_explanations/123`) and the fields it changes, as `category: /categories/285 → /categories/250` for an update. Deletions show the record they remove, and emails their recipients and the whole message.
 - For writes (not deletions or emails), **Don't ask again for 15 minutes** lets further writes go ahead without a dialog, for working through many transactions at once.
-- `FREEAGENT_CONFIRM` sets which kinds of change ask: by the tool's switch (`FREEAGENT_ALLOW_WRITES`, `_DELETES` or `_EMAIL`), and for the raw API tool by its method and path.
+- `FREEAGENT_CONFIRM` sets which kinds of change ask. The kind comes from what the call would send, whichever tool sends it: a deletion (a `DELETE`, or lines marked for deletion) or an email to a customer (sending, scheduling an invoice, or turning on FreeAgent's reminder and thank-you emails); anything else is a write.
 - Clients that can't show a dialog can't make the changes that need one: the tool says so, and nothing changes. Over HTTP the client must use MCP version 2026-07-28 or later. To make changes without asking (for example in scripts), set `FREEAGENT_CONFIRM=none`.
 - `dry_run: true` previews without asking. The audit log records each answer as `confirmation`: `accepted`, `trusted` (within 15 minutes of accepting), `declined`, `cancelled` or `unavailable`.
 

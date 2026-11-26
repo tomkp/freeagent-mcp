@@ -193,34 +193,40 @@ func TestExpectSendsOnlyTheConfirmedRequest(t *testing.T) {
 	m := fatest.New()
 	defer m.Server.Close()
 	c := staticClient(t, m)
-	body := map[string]any{"contact": map[string]any{"organisation_name": "Example Ltd"}}
-	confirmed := freeagent.Fingerprint("POST", "/contacts", nil, body)
+	contact := map[string]any{"contact": map[string]any{"organisation_name": "Example Ltd"}}
+	note := map[string]any{"note": map[string]any{"note": "hi"}}
+	confirmed := []string{freeagent.Fingerprint("POST", "/contacts", nil, contact), freeagent.Fingerprint("POST", "/notes", nil, note)}
 
-	// The same request, built again, matches; requests after it go through.
+	// The same requests, built again, in the same order, go through.
 	call := &freeagent.Call{}
 	call.Expect(confirmed)
 	ctx := freeagent.WithCall(context.Background(), call)
 	if err := c.Post(ctx, "/contacts", nil, map[string]any{"contact": map[string]any{"organisation_name": "Example Ltd"}}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Post(ctx, "/notes", nil, map[string]any{"note": map[string]any{"note": "hi"}}, nil); err != nil {
+	if err := c.Post(ctx, "/notes", nil, note, nil); err != nil {
 		t.Fatal(err)
 	}
+	// A request beyond the confirmed ones is refused.
+	before := len(m.Requests())
+	if err := c.Post(ctx, "/notes", nil, note, nil); err != freeagent.ErrNotConfirmed || len(m.Requests()) != before {
+		t.Errorf("an extra request: %v", err)
+	}
 
-	// Anything else is refused before it's sent.
-	for _, tc := range []struct {
-		expect string
-		body   any
-	}{
-		{confirmed, map[string]any{"contact": map[string]any{"organisation_name": "Other Ltd"}}},
-		{"", body}, // the preview sent nothing
-	} {
-		call := &freeagent.Call{}
-		call.Expect(tc.expect)
-		before := len(m.Requests())
-		err := c.Post(freeagent.WithCall(context.Background(), call), "/contacts", nil, tc.body, nil)
-		if err != freeagent.ErrNotConfirmed || len(m.Requests()) != before {
-			t.Errorf("%v: %v", tc.body, err)
+	// A different request is refused, and so is everything after it.
+	call = &freeagent.Call{}
+	call.Expect(confirmed)
+	ctx = freeagent.WithCall(context.Background(), call)
+	for _, b := range []any{map[string]any{"contact": map[string]any{"organisation_name": "Other Ltd"}}, contact} {
+		if err := c.Post(ctx, "/contacts", nil, b, nil); err != freeagent.ErrNotConfirmed || len(m.Requests()) != before {
+			t.Errorf("%v: %v", b, err)
 		}
+	}
+
+	// When the preview sent nothing, no change may be sent.
+	call = &freeagent.Call{}
+	call.Expect(nil)
+	if err := c.Post(freeagent.WithCall(context.Background(), call), "/contacts", nil, contact, nil); err != freeagent.ErrNotConfirmed || len(m.Requests()) != before {
+		t.Errorf("no change previewed: %v", err)
 	}
 }
