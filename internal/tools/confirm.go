@@ -372,42 +372,52 @@ const maxConfirmLines = 30
 const maxConfirmRequests = 10
 
 // confirmMessage describes a change for the user: every request it sends, with the fields
-// each one changes (or sends).
+// each one changes (or sends). Clients may show only the first few lines (Claude Code shows
+// three, then "+N more lines"), so the question and the fields come first, without blank
+// lines; for a single request, the request itself comes after its fields.
 func (c *Context) confirmMessage(d Def, kind changeKind, reqs []*freeagent.Intercepted) string {
 	var b strings.Builder
 	switch kind {
 	case kindDelete:
-		b.WriteString("Allow this deletion in FreeAgent? It can't be undone.")
+		b.WriteString("Allow this deletion in FreeAgent? It can't be undone. ")
 	case kindEmail:
-		b.WriteString("Allow FreeAgent to send this email?")
+		b.WriteString("Allow FreeAgent to send this email? ")
 	default:
-		b.WriteString("Allow this change in FreeAgent?")
+		b.WriteString("Allow this change in FreeAgent? ")
 	}
-	fmt.Fprintf(&b, "\n\n%s (%s)\n", d.Title, d.Name)
-	if len(reqs) > 1 {
-		fmt.Fprintf(&b, "It sends %d requests:\n", len(reqs))
+	b.WriteString(d.Title)
+	if len(reqs) == 1 {
+		b.WriteString(":")
+		for _, f := range c.requestFields(reqs[0]) {
+			b.WriteString("\n  " + f)
+		}
+		b.WriteString("\n" + requestLine(reqs[0]))
+		return b.String()
 	}
+	fmt.Fprintf(&b, " (%d requests):", len(reqs))
 	for i, r := range reqs {
-		if i > 0 {
-			b.WriteString("\n")
-		}
+		b.WriteString("\n" + requestLine(r))
 		if i < maxConfirmRequests {
-			b.WriteString(c.describeRequest(r) + "\n")
-		} else {
-			fmt.Fprintf(&b, "%s %s\n", r.Method, r.Path)
+			for _, f := range c.requestFields(r) {
+				b.WriteString("\n  " + f)
+			}
 		}
 	}
-	b.WriteString("\nNothing is sent to FreeAgent unless you accept.")
 	return b.String()
 }
 
-// describeRequest lists a request and its fields, one per line.
-func (c *Context) describeRequest(i *freeagent.Intercepted) string {
+// requestLine is a request's method and path, such as PUT /contacts/2.
+func requestLine(i *freeagent.Intercepted) string {
 	target := i.Path
 	if qs := i.Query.Encode(); qs != "" {
 		target += "?" + qs
 	}
-	lines := []string{i.Method + " " + target}
+	return i.Method + " " + target
+}
+
+// requestFields lists what a request changes: the fields of an update that change, what a
+// new record or an email contains, or which record a deletion removes.
+func (c *Context) requestFields(i *freeagent.Intercepted) []string {
 	var fields []string
 	wrapper, body := unwrap(i.Body)
 	switch {
@@ -435,10 +445,7 @@ func (c *Context) describeRequest(i *freeagent.Intercepted) string {
 	if len(fields) > maxConfirmLines {
 		fields = append(fields[:maxConfirmLines], fmt.Sprintf("…and %d more fields", len(fields)-maxConfirmLines))
 	}
-	for _, f := range fields {
-		lines = append(lines, "  "+f)
-	}
-	return strings.Join(lines, "\n")
+	return fields
 }
 
 // unwrap returns the key and inner object of a body like {"invoice": {...}}, or ("", v).
@@ -477,7 +484,10 @@ func (c *Context) identify(record any) []string {
 func (c *Context) flatten(prefix string, v any, out *[]string) {
 	switch x := v.(type) {
 	case map[string]any:
-		for _, k := range slices.Sorted(maps.Keys(x)) {
+		keys := slices.Sorted(maps.Keys(x))
+		// An email's text goes after the short fields, so its recipient and subject come first.
+		slices.SortStableFunc(keys, func(a, b string) int { return longText(a) - longText(b) })
+		for _, k := range keys {
 			p := k
 			if prefix != "" {
 				p = prefix + "." + k
@@ -499,6 +509,14 @@ func (c *Context) flatten(prefix string, v any, out *[]string) {
 	}
 }
 
+// longText is 1 for the fields that hold an email's text, which flatten shows whole.
+func longText(field string) int {
+	if field == "body" || field == "message" {
+		return 1
+	}
+	return 0
+}
+
 // show renders a value on one line: record URLs as paths, long text clipped, files summarised.
 func (c *Context) show(v any) string {
 	v = freeagent.ShortenFiles(v)
@@ -508,8 +526,12 @@ func (c *Context) show(v any) string {
 		return "(empty)"
 	case string:
 		s = x
-		if c.APIURL != "" {
-			s = strings.TrimPrefix(s, strings.TrimSuffix(c.APIURL, "/"))
+		if rest, ok := strings.CutPrefix(s, strings.TrimSuffix(c.APIURL, "/")); ok && c.APIURL != "" {
+			s = rest
+			// Categories go by their nominal code, as in the tools' arguments.
+			if code, ok := strings.CutPrefix(s, "/categories/"); ok {
+				s = code
+			}
 		}
 		s = strings.Join(strings.Fields(s), " ")
 		if s == "" {
