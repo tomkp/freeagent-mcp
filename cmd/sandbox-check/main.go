@@ -601,15 +601,14 @@ func writeChecks(r *runner, f found, cleanup bool) {
 			}
 			return ""
 		})
-		for _, t := range items(txns) {
-			tid := id(t, "id")
+		if found := items(txns); len(found) > 0 {
+			tid := id(found[0], "id")
 			r.call("explain with category (dry run)", "freeagent_explain_bank_transaction", map[string]any{"bank_transaction_id": tid, "category": cat, "description": "Stationery", "dry_run": true}, nil)
 			if e := r.call("explain with category", "freeagent_explain_bank_transaction", map[string]any{"bank_transaction_id": tid, "category": cat, "description": "Stationery"}, nil); id(e, "explanation_id") != nil {
 				r.call("update explanation", "freeagent_update_bank_transaction_explanation", map[string]any{"explanation_id": id(e, "explanation_id"), "description": "Office stationery"}, nil)
 				r.call("delete explanation", "freeagent_delete_bank_transaction_explanation", map[string]any{"explanation_id": id(e, "explanation_id")}, nil)
 			}
 			del("delete uploaded transaction", "freeagent_delete_bank_transaction", map[string]any{"bank_transaction_id": tid})
-			break
 		}
 	} else {
 		r.skipStep("bank checks", "-", "no bank account")

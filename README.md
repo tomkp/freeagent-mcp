@@ -31,7 +31,7 @@ Ask about your business in plain English. The assistant picks from **90 tools** 
 
 ## Quick start
 
-You need Go 1.25+ (or Docker), a FreeAgent account and an MCP client such as [Claude Code](https://claude.com/claude-code).
+You need Go 1.26+ (or Docker), a FreeAgent account and an MCP client such as [Claude Code](https://claude.com/claude-code).
 
 **1. Create a FreeAgent app.** Sign in to the [FreeAgent Developer Dashboard](https://dev.freeagent.com), create an app, and add `http://localhost:8976/callback` as a redirect URI. Copy its **OAuth identifier** and **OAuth secret**. To experiment safely, create the app for the **sandbox** and a sandbox company at [api.sandbox.freeagent.com](https://api.sandbox.freeagent.com), and set `FREEAGENT_SANDBOX=true`.
 

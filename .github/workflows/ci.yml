@@ -11,12 +11,19 @@ permissions:
 jobs:
   go:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        # The two Go releases that get security fixes (go.mod's minimum is 1.26).
+        go: [oldstable, stable]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version: ${{ matrix.go }}
       - run: make lint
       - run: go test -race ./...
       - run: make docs-check
-      - run: docker build .
+      # Fails on known vulnerabilities the code can reach, in Go itself or a dependency.
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+      - if: matrix.go == 'stable'
+        run: docker build .

@@ -412,9 +412,6 @@ func (c *Context) downloadReadOnly() *bool {
 	return boolPtr(c.FilesDir == "")
 }
 
-// SaveTo is the save_to argument of download tools.
-const saveToDescription = "Also save the file in the server's FREEAGENT_FILES_DIR: a directory (the file keeps its name) or a file path, absolute or relative to it. Existing files are never overwritten. Only works when the server sets FREEAGENT_FILES_DIR"
-
 // ---------------------------------------------------------------- requests
 
 // isDryRun reports whether the tool call in ctx is a dry run.
