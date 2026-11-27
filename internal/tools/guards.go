@@ -17,8 +17,6 @@ import (
 
 // ---------------------------------------------------------------- email
 
-const emailFlagsDisabled = "FreeAgent emails the customer when %q is on, so turning it on needs FREEAGENT_ALLOW_EMAIL=true"
-
 // sendFlagOn returns the name of a field (at any depth) that looks like an instruction to
 // send something, such as send_new_invoice_emails, send_reminder_emails or
 // send_thank_you_emails, set to anything other than false; or "" if there is none.
