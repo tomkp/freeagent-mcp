@@ -86,10 +86,14 @@ func TestConfirmShowsTheChangeAndSendsItOnAccept(t *testing.T) {
 				t.Fatalf("asked %d times", u.count())
 			}
 			p := u.asked[0]
-			for _, want := range []string{"Allow this change in FreeAgent?", "freeagent_update_contact", "PUT /contacts/2", "  email: old@example.com → new@example.com", "Nothing is sent"} {
+			for _, want := range []string{"PUT /contacts/2"} {
 				if !strings.Contains(p.Message, want) {
 					t.Errorf("message lacks %q:\n%s", want, p.Message)
 				}
+			}
+			// Clients may show only the first three lines, so the change comes first.
+			if lines := strings.Split(p.Message, "\n"); len(lines) < 2 || lines[0] != "Allow this change in FreeAgent? Update contact:" || lines[1] != "  email: old@example.com → new@example.com" {
+				t.Errorf("the question and the change don't come first:\n%s", p.Message)
 			}
 			if strings.Contains(p.Message, "town") {
 				t.Errorf("message lists a field that doesn't change:\n%s", p.Message)
@@ -273,7 +277,7 @@ func TestConfirmShowsAndSendsEveryRequest(t *testing.T) {
 	e.mock.On("DELETE", "/estimate_items/[0-9]+", fatest.JSON(map[string]any{}))
 	e.call("freeagent_update_estimate", map[string]any{"id": 3, "comments": "new", "remove_item_ids": []any{7, 8}})
 	msg := u.asked[0].Message
-	for _, want := range []string{"deletion", "It sends 3 requests", "PUT /estimates/3", "notes: old → new", "DELETE /estimate_items/7", "DELETE /estimate_items/8"} {
+	for _, want := range []string{"deletion", "(3 requests):", "PUT /estimates/3", "notes: old → new", "DELETE /estimate_items/7", "DELETE /estimate_items/8"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("message lacks %q:\n%s", want, msg)
 		}
@@ -429,6 +433,17 @@ func freePort(t *testing.T) int {
 	return ln.Addr().(*net.TCPAddr).Port
 }
 
+func TestConfirmShowsCategoriesByCode(t *testing.T) {
+	u := &user{answer: accept}
+	e := newConfirmEnv(t, u, "")
+	e.mock.On("GET", "/bank_transaction_explanations/5", fatest.JSON(map[string]any{"bank_transaction_explanation": map[string]any{"url": e.mock.Ref("bank_transaction_explanations", 5), "category": e.mock.Ref("categories", 285)}}))
+	e.mock.On("PUT", "/bank_transaction_explanations/5", fatest.JSON(map[string]any{}))
+	e.call("freeagent_update_bank_transaction_explanation", map[string]any{"explanation_id": 5, "category": "250"})
+	if msg := u.asked[0].Message; !strings.Contains(msg, "\n  category: 285 → 250\n") {
+		t.Errorf("message doesn't show the categories' codes:\n%s", msg)
+	}
+}
+
 func TestConfirmShowsTheEmail(t *testing.T) {
 	u := &user{answer: accept}
 	e := newConfirmEnv(t, u, "")
@@ -443,6 +458,11 @@ func TestConfirmShowsTheEmail(t *testing.T) {
 	if !strings.Contains(msg, "Allow FreeAgent to send this email?") || !strings.Contains(msg, "to: client@example.com") ||
 		!strings.Contains(msg, "Hello,\n") || !strings.Contains(msg, strings.TrimSpace(long)) || !strings.Contains(msg, "Thanks") {
 		t.Errorf("message:\n%s", msg)
+	}
+	// The recipient and subject come before the text, in the lines clients show first.
+	lines := strings.Split(msg, "\n")
+	if len(lines) < 3 || lines[1] != "  email.subject: Invoice INV-001" || lines[2] != "  email.to: client@example.com" {
+		t.Errorf("the recipient and subject don't come first:\n%s", msg)
 	}
 }
 
