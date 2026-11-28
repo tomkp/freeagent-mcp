@@ -181,6 +181,9 @@ func TestSetupSavesNothingWhenTheSecretIsWrong(t *testing.T) {
 func TestSetupKeepsAWorkingLogin(t *testing.T) {
 	st := newSetupTest(t, false, false)
 	t.Setenv("FREEAGENT_ACCESS_TOKEN", fatest.AccessToken)
+	if err := config.SaveApp(st.appFile, fatest.ClientID, fatest.ClientSecret); err != nil {
+		t.Fatal(err)
+	}
 	st.typeIn()
 	if err := runSetup(st.ui); err != nil {
 		t.Fatal(err)
@@ -191,6 +194,26 @@ func TestSetupKeepsAWorkingLogin(t *testing.T) {
 	}
 	if !strings.Contains(out, "claude mcp add --scope user freeagent -- /opt/bin/freeagent-mcp") {
 		t.Errorf("no command to add it later in:\n%s", out)
+	}
+}
+
+// A login made with variables this shell no longer has works until its access token
+// expires. Setup must not call that done: the server it registers couldn't renew it.
+func TestSetupAsksForTheAppWhenALoginHasNone(t *testing.T) {
+	st := newSetupTest(t, true, false)
+	t.Setenv("FREEAGENT_ACCESS_TOKEN", fatest.AccessToken)
+	st.typeIn(fatest.ClientID, fatest.ClientSecret, "<approve>", "")
+	if err := runSetup(st.ui); err != nil {
+		t.Fatalf("%v\n%s", err, st.out)
+	}
+	if out := st.out.String(); strings.Contains(out, "Already logged in") {
+		t.Errorf("output:\n%s", out)
+	}
+	if _, err := os.Stat(st.appFile); err != nil {
+		t.Errorf("the app wasn't saved: %v", err)
+	}
+	if !st.added() {
+		t.Errorf("not added to Claude Code: %v", st.ran)
 	}
 }
 

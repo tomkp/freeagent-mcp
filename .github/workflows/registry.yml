@@ -34,7 +34,10 @@ jobs:
       PUBLISHER_VERSION: v1.8.21
       PUBLISHER_SHA256: ca2e5b24e8fc2718be4bb58ab086b39b7d60c79840c24b2057bc3f36d6ab2a59
     steps:
+      # The tag's own code writes its listing, also when this is run by hand later.
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod

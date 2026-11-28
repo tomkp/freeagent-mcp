@@ -277,15 +277,14 @@ type app struct {
 	ClientSecret string `json:"client_secret"`
 }
 
-// loadApp reads the saved OAuth identifier and secret. A missing file is not an error.
+// loadApp reads the saved OAuth identifier and secret. A file that is missing or can't be
+// read is not an error: a server that logs in some other way must still start where the
+// home directory is unreadable or isn't a directory.
 func loadApp(file string) (app, error) {
 	var a app
 	b, err := os.ReadFile(file)
-	if errors.Is(err, os.ErrNotExist) {
-		return a, nil
-	}
 	if err != nil {
-		return a, fmt.Errorf("could not read the saved FreeAgent app (%s): %w", file, err)
+		return a, nil
 	}
 	if err := json.Unmarshal(b, &a); err != nil {
 		return a, fmt.Errorf("the saved FreeAgent app (%s) isn't valid JSON; delete it and run `freeagent-mcp setup` again", file)
