@@ -96,12 +96,17 @@ func runSetup(ui setupUI) error {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		name, err := whoAmI(ctx, client)
 		cancel()
-		if err == nil {
+		switch {
+		case err != nil:
+			ui.say("The saved login to %s isn't working (%v).\nLet's log in again.\n\n", where, err)
+		case fa.ClientID == "" || fa.ClientSecret == "":
+			// The access token works for now, but renewing it needs the app's secret.
+			ui.say("Logged in to %s as %s, but the FreeAgent app's identifier and secret aren't set or saved, so the login would stop working within the hour.\nLet's log in again with them.\n\n", where, name)
+		default:
 			ui.say("Already logged in to %s as %s.\n\n", where, name)
-			register(ui, fa, fa.ClientID != "" && !fa.AppFromFile)
+			register(ui, fa, !fa.AppFromFile)
 			return nil
 		}
-		ui.say("The saved login to %s isn't working (%v).\nLet's log in again.\n\n", where, err)
 	}
 
 	entered := false

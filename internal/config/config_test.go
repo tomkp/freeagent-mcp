@@ -228,3 +228,19 @@ func TestABrokenSavedAppIsReported(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+// A server that logs in another way must still start where the saved app can't be read,
+// such as a service account whose home directory isn't a directory.
+func TestAnUnreadableSavedAppIsTreatedAsMissing(t *testing.T) {
+	notADir := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(notADir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(MapEnv(map[string]string{"HOME": notADir, "XDG_CONFIG_HOME": notADir}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.FreeAgent.ClientID != "" || cfg.FreeAgent.AppFromFile {
+		t.Errorf("app = %q, from file %v", cfg.FreeAgent.ClientID, cfg.FreeAgent.AppFromFile)
+	}
+}
