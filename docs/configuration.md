@@ -1,6 +1,6 @@
 # Configuration
 
-freeagent-mcp is configured entirely through environment variables. With Docker Compose, put them in `.env`; copy [`example.env`](../example.env) to get started. Any variable can also be read from a file by adding `_FILE` to its name (for Docker secrets), such as `FREEAGENT_CLIENT_SECRET_FILE=/run/secrets/freeagent_secret`.
+freeagent-mcp is configured through environment variables. In Claude Desktop the extension's settings set the common ones for you, and `freeagent-mcp setup` saves the app's identifier and secret to a file so a client needs none at all. With Docker Compose, put them in `.env`; copy [`example.env`](../example.env) to get started. Any variable can also be read from a file by adding `_FILE` to its name (for Docker secrets), such as `FREEAGENT_CLIENT_SECRET_FILE=/run/secrets/freeagent_secret`.
 
 The server checks the configuration at startup and exits with a clear message if something is wrong, such as `FREEAGENT_ALLOW_DELETES=true also requires FREEAGENT_ALLOW_WRITES=true`. It starts without a login, though: tools then explain how to log in.
 
@@ -8,8 +8,8 @@ The server checks the configuration at startup and exits with a clear message if
 
 | Variable | Default | Description |
 |---|---|---|
-| `FREEAGENT_CLIENT_ID` | **required to log in** | The OAuth identifier of your app in the [FreeAgent Developer Dashboard](https://dev.freeagent.com). |
-| `FREEAGENT_CLIENT_SECRET` | **required to log in** | The app's OAuth secret. FreeAgent needs it for every token request (sent with HTTP Basic). |
+| `FREEAGENT_CLIENT_ID` | the app saved by `setup`; **required to log in** | The OAuth identifier of your app in the [FreeAgent Developer Dashboard](https://dev.freeagent.com). |
+| `FREEAGENT_CLIENT_SECRET` | the app saved by `setup`; **required to log in** | The app's OAuth secret. FreeAgent needs it for every token request (sent with HTTP Basic). |
 | `FREEAGENT_SANDBOX` | `false` | Use the sandbox (`https://api.sandbox.freeagent.com/v2`). Sandbox apps only work against the sandbox, and production apps only against production. The default token file is then `tokens-sandbox.json`, so the two logins don't mix. |
 | `FREEAGENT_REDIRECT_URI` | `http://localhost:8976/callback` | Where FreeAgent sends the browser after you click **Approve**. It must be one of your app's redirect URIs. |
 | `FREEAGENT_LOGIN_LISTEN` | the redirect URI's port on `127.0.0.1` (`0.0.0.0:8976` in the image) | The address `freeagent-mcp login` and the `freeagent_start_auth` tool listen on to catch the redirect. They only accept the redirect for the login they started (the `state` must match) and stop when the login finishes or after 15 minutes. |
@@ -20,9 +20,13 @@ The server checks the configuration at startup and exits with a clear message if
 | `FREEAGENT_AUTH_URL` | `FREEAGENT_API_URL` | Where `/approve_app` and `/token_endpoint` live. |
 | `FREEAGENT_TIMEOUT_MS` | `30000` | Timeout for each request to FreeAgent. |
 
+### The saved app
+
+`freeagent-mcp setup` asks for the identifier and secret, logs in with them, and then saves them to `~/.config/freeagent-mcp/app.json` (`app-sandbox.json` with `FREEAGENT_SANDBOX=true`; under `XDG_CONFIG_HOME` if that is set), readable only by you. The server reads that file when **neither** `FREEAGENT_CLIENT_ID` nor `FREEAGENT_CLIENT_SECRET` is set, so a client started without any variables still works. If either is set, the environment is used and the file is ignored. Delete the file to forget the app.
+
 ### How login works
 
-1. `freeagent-mcp login` (or the `freeagent_start_auth` tool) gives you a link to FreeAgent's `approve_app` page. MCP clients that can open links (URL-mode elicitation, such as Claude Code) show it to you themselves, so the link never passes through the model; otherwise the assistant passes it on.
+1. `freeagent-mcp login` or `freeagent-mcp setup` (or the `freeagent_start_auth` tool) gives you a link to FreeAgent's `approve_app` page. MCP clients that can open links (URL-mode elicitation, such as Claude Code) show it to you themselves, so the link never passes through the model; otherwise the assistant passes it on.
 2. You log in to FreeAgent and click **Approve**. FreeAgent redirects the browser to `FREEAGENT_REDIRECT_URI` with a one-time code.
 3. The server catches the redirect on `FREEAGENT_LOGIN_LISTEN` (or you paste the URL from the address bar into the terminal, or the assistant passes it to `freeagent_complete_auth`), checks its `state`, and exchanges the code for an access token (valid for an hour) and a refresh token.
 4. Tokens are saved to the token file. When the access token expires, the server refreshes it; FreeAgent returns a new refresh token each time, which is saved before the new access token is used. Refreshes are serialised within the process and, with a lock file, across processes sharing the token file.
@@ -70,11 +74,15 @@ With writes on, the server shows you each change before it sends it, and waits f
 
 ## Connecting MCP clients
 
+[Installing](install.md) has the quick routes: the bundle for Claude Desktop, and `freeagent-mcp setup` for Claude Code. By hand:
+
 **Claude Code (stdio):**
 
 ```sh
 claude mcp add freeagent -e FREEAGENT_CLIENT_ID=... -e FREEAGENT_CLIENT_SECRET=... -- /path/to/freeagent-mcp
 ```
+
+After `freeagent-mcp setup` the two variables can be left out: `claude mcp add freeagent -- /path/to/freeagent-mcp`.
 
 **Claude Code (http):**
 
@@ -82,7 +90,7 @@ claude mcp add freeagent -e FREEAGENT_CLIENT_ID=... -e FREEAGENT_CLIENT_SECRET=.
 claude mcp add --transport http freeagent http://localhost:8080/mcp --header "Authorization: Bearer <MCP_AUTH_TOKEN>"
 ```
 
-**Claude Desktop** (`claude_desktop_config.json`):
+**Claude Desktop** (`claude_desktop_config.json`, if you'd rather not use the bundle):
 
 ```json
 {

@@ -6,19 +6,27 @@ make test         # go test ./...
 make lint         # gofmt and go vet
 make docs         # regenerate docs/tools.md after changing tools
 make docs-check   # CI's check that docs/tools.md matches the code
+make vuln         # govulncheck: known vulnerabilities this code can reach
+make dist         # release archives for every platform, in dist/
+make bundle       # dist/freeagent-mcp.mcpb for Claude Desktop (needs a Mac)
+make site         # serve the website in site/ locally
 ```
 
 ## Layout
 
 | Path | What's there |
 |---|---|
-| `cmd/freeagent-mcp/` | The binary: `serve`, `login`, `status`, `healthcheck`, `version` |
-| `cmd/gen-tool-docs/` | Generates `docs/tools.md` from the registered tools |
+| `cmd/freeagent-mcp/` | The binary: `serve`, `setup` (`setup.go`), `login`, `status`, `healthcheck`, `version` |
+| `cmd/gen-tool-docs/` | Generates `docs/tools.md` from the registered tools, and the MCP Bundle's `manifest.json` and the MCP Registry's `server.json` (`manifest.go`) |
 | `internal/config/` | Environment variables to a `Config` |
 | `internal/freeagent/` | The API client: OAuth (`auth.go`), requests, rate limiting and paging (`client.go`), dry runs and diffs (`dryrun.go`), JSON helpers (`format.go`) |
 | `internal/freeagent/fatest/` | A mock FreeAgent API and OAuth server for tests |
 | `internal/tools/` | The MCP tools, one file per area, plus the guard middleware (`guard.go`), confirmations (`confirm.go`), logging in from the assistant (`login.go`), access checks on request bodies and local files (`guards.go`), list arguments (`list.go`) and prompts (`prompts.go`) |
 | `internal/httpserver/` | Streamable HTTP with bearer auth and a Host/Origin allow-list |
+| `packaging/` | The icon and the script that writes the Homebrew formula |
+| `site/` | The website, published to GitHub Pages |
+
+[CONTRIBUTING.md](../CONTRIBUTING.md) covers releasing and the website.
 
 ## How a tool call flows
 

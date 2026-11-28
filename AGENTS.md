@@ -10,6 +10,7 @@ make lint         # gofmt and go vet
 make test         # go test ./...
 make docs         # regenerate docs/tools.md after changing tools
 make docs-check   # CI's check that docs/tools.md matches the code
+make vuln         # govulncheck
 ```
 
 ## Rules
@@ -18,4 +19,5 @@ make docs-check   # CI's check that docs/tools.md matches the code
 - FreeAgent's API docs are at https://dev.freeagent.com/docs. Records refer to each other by URL; tools take numeric IDs and categories take nominal codes.
 - Don't add dependencies without asking.
 - Never put real secrets, hostnames, account numbers or customer data in code, tests or fixtures.
+- A setting the Claude Desktop bundle should offer goes in `cmd/gen-tool-docs/manifest.go`, in the manifest and the registry listing both. Keep `site/index.html` and the README saying the same things.
 - Add a line under **Unreleased** in CHANGELOG.md for anything users will notice. Tool names, arguments, prompts and configuration variables are the public API, so mark changes to them **Breaking:**.

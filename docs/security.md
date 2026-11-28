@@ -6,7 +6,7 @@ freeagent-mcp gives an AI model access to a company's accounts. This page explai
 
 - **The model can be wrong or misled.** It may misread a receipt, pick the wrong category, or follow instructions planted in data it reads (an invoice comment, a contact's name, a bank transaction description). Everything FreeAgent returns is data, not instructions, but a model can't always tell. So the server limits what any tool call can do, independent of what the model intends.
 - **The MCP endpoint is an access point.** Over HTTP, anyone who can reach the port and present the bearer token can use every enabled tool.
-- **The token file is a credential.** It holds a refresh token that grants the approving user's access to FreeAgent for years.
+- **The token file is a credential.** It holds a refresh token that grants the approving user's access to FreeAgent for years. The app's OAuth secret, which `setup` saves beside it, is needed to use that token.
 
 ## Permissions: FreeAgent's and freeagent-mcp's
 
@@ -34,6 +34,7 @@ These switches are enforced by freeagent-mcp, not FreeAgent. For a limit FreeAge
 
 ## Tokens and secrets
 
+- There is no shared FreeAgent app: you create your own, and its secret stays on your machine. `freeagent-mcp setup` saves the identifier and secret to `app.json` with mode 0600, and only after a login with them has worked; Claude Desktop keeps the secret in the system keychain.
 - The token file is written atomically with mode 0600 in a 0700 directory. Tool output never includes tokens; `freeagent_get_auth_status` reports only whether they exist and when they expire.
 - Logins carry a random `state` that must come back with the code, and expire after 15 minutes, so a code from someone else's login can't be slipped in.
 - Requests to FreeAgent never follow redirects, so the bearer token and client secret can't be sent anywhere but the configured `https://` URL.
@@ -50,4 +51,4 @@ These switches are enforced by freeagent-mcp, not FreeAgent. For a limit FreeAge
 
 ## Local files
 
-Reading and saving files is off unless `FREEAGENT_FILES_DIR` is set. Paths are resolved (including symlinks) and must stay inside it; the token file and `/run/secrets` are always refused, and downloads never overwrite an existing file.
+Reading and saving files is off unless `FREEAGENT_FILES_DIR` is set. Paths are resolved (including symlinks) and must stay inside it; the token file, the saved app and `/run/secrets` are always refused, and downloads never overwrite an existing file.

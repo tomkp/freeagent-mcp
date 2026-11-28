@@ -5,3 +5,6 @@
 !example.env
 tokens*.json
 sandbox-check-report.json
+# Copied from packaging/ when the site is published; `make site` copies them for a local look.
+/site/icon.svg
+/site/icon.png

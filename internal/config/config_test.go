@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -174,5 +175,56 @@ func TestConfirm(t *testing.T) {
 	}
 	if AllTools().Confirm.Any() {
 		t.Error("AllTools asks for confirmation")
+	}
+}
+
+func TestSavedAppIsUsedWhenTheEnvironmentNamesNone(t *testing.T) {
+	home := t.TempDir()
+	file := filepath.Join(home, ".config", "freeagent-mcp", "app.json")
+	if err := SaveApp(file, "saved-id", "saved-secret"); err != nil {
+		t.Fatal(err)
+	}
+	if info, _ := os.Stat(file); runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Errorf("mode = %v, want 0600", info.Mode().Perm())
+	}
+	cfg, err := Load(MapEnv(map[string]string{"HOME": home}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := cfg.FreeAgent
+	if f.ClientID != "saved-id" || f.ClientSecret != "saved-secret" || !f.AppFromFile || f.AppFile != file {
+		t.Errorf("got %q, %q, from file %v, file %s", f.ClientID, f.ClientSecret, f.AppFromFile, f.AppFile)
+	}
+
+	// Anything in the environment wins outright, even half a pair.
+	cfg, err = Load(MapEnv(map[string]string{"HOME": home, "FREEAGENT_CLIENT_ID": "env-id"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := cfg.FreeAgent; f.ClientID != "env-id" || f.ClientSecret != "" || f.AppFromFile {
+		t.Errorf("got %q, %q, from file %v", f.ClientID, f.ClientSecret, f.AppFromFile)
+	}
+
+	// The sandbox keeps its own app.
+	cfg, err = Load(MapEnv(map[string]string{"HOME": home, "FREEAGENT_SANDBOX": "true"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := cfg.FreeAgent; f.ClientID != "" || filepath.Base(f.AppFile) != "app-sandbox.json" {
+		t.Errorf("sandbox got %q from %s", f.ClientID, f.AppFile)
+	}
+}
+
+func TestABrokenSavedAppIsReported(t *testing.T) {
+	home := t.TempDir()
+	file := filepath.Join(home, ".config", "freeagent-mcp", "app.json")
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(MapEnv(map[string]string{"HOME": home})); err == nil || !strings.Contains(err.Error(), "setup") {
+		t.Errorf("err = %v", err)
 	}
 }
