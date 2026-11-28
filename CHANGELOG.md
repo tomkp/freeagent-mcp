@@ -15,6 +15,12 @@ All notable changes to this project are documented here. Tool names, arguments, 
 - The `review_guessed_explanations` prompt checks the bank transactions FreeAgent explained itself and marked for review: the category and VAT of each guess, judged on its merits rather than by last month's explanation, then approves or corrects them.
 - `freeagent_start_auth` listens for FreeAgent's redirect, so a login from the assistant finishes by itself once you click **Approve**. MCP clients that can open links show the link themselves, so it doesn't pass through the model. `freeagent_complete_auth` is only needed when the redirect can't reach the server.
 
+- `freeagent-mcp setup` takes you from a fresh install to a working server: it asks for your FreeAgent app's OAuth identifier and secret, logs in with them, saves them to `~/.config/freeagent-mcp/app.json` (readable only by you) once the login has worked, and offers to add the server to Claude Code. The server reads the saved app when neither `FREEAGENT_CLIENT_ID` nor `FREEAGENT_CLIENT_SECRET` is set. The file tools refuse it, as they do the token file.
+- An MCP Bundle, `freeagent-mcp.mcpb`, that Claude Desktop installs with a double-click on macOS and Windows. Its settings hold the app's identifier and secret and the switches for the sandbox, changes, deleting and emailing.
+- Releases: binaries for macOS, Linux and Windows, a multi-arch image at `ghcr.io/tomkp/freeagent-mcp`, a Homebrew formula (`brew install tomkp/tap/freeagent-mcp`) and a listing in the MCP Registry as `io.github.tomkp/freeagent-mcp`.
+- The server suggests a chart for questions about how something has changed or how things compare, in assistants that can draw one.
+- A binary built without a version set (`go install ...@v1.2.3`) reports the module's version.
+
 ### Fixed
 
 - List tools with `all=true` now fetch every page. Against the real API they stopped after the first 100 results without marking the result truncated, because FreeAgent's `Link` header writes `rel='next'` with single quotes, not the double quotes its docs show. Single-page lists now return `next_page` too. If the `Link` header is missing, paging also continues while `X-Total-Count` says there are more.

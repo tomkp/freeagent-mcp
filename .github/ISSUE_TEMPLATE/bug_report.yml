@@ -1,0 +1,53 @@
+name: Bug report
+description: Something doesn't work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Don't paste real data.** No tokens, OAuth secrets, company or customer names, amounts or account numbers. FreeAgent's sandbox reproduces most things without any. Security problems go through [private reporting](https://github.com/tomkp/freeagent-mcp/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The tool and arguments you used, what you expected and what you got, including any error text.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The output of `freeagent-mcp version`, or the extension's version in Claude Desktop
+    validations:
+      required: true
+  - type: dropdown
+    id: run
+    attributes:
+      label: How you run it
+      options:
+        - Claude Desktop extension
+        - Binary, stdio
+        - Binary, http
+        - Docker, http
+        - Docker, stdio
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: MCP client
+      placeholder: Claude Code, Claude Desktop, ...
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where it happens
+      options:
+        - Production
+        - The sandbox
+        - Both
+  - type: textarea
+    id: request
+    attributes:
+      label: Dry run
+      description: For a tool that changes something, the output of the same call with `dry_run: true`, with names and amounts replaced.
+      render: text

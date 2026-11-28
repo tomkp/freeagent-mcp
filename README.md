@@ -1,6 +1,8 @@
+<img src="packaging/icon.png" width="72" alt="">
+
 # freeagent-mcp
 
-**Talk to your books.**
+**Talk to your books.** · [tomkp.github.io/freeagent-mcp](https://tomkp.github.io/freeagent-mcp/)
 
 An open-source [Model Context Protocol](https://modelcontextprotocol.io) server for **[FreeAgent](https://www.freeagent.com)**, the UK online accounting service for freelancers, sole traders, partnerships and small limited companies. It lets Claude and other AI assistants read and, if you allow it, update your contacts, invoices, estimates, bills, expenses, bank transactions, projects and timesheets, and read your accounts, all from one small binary or Docker container.
 
@@ -27,49 +29,43 @@ Ask about your business in plain English. The assistant picks from **90 tools** 
 - **📎 Receipts and PDFs.** Attach receipts to bills and expenses, download attachments as images the assistant can read, and fetch invoice, estimate and credit note PDFs.
 - **🎛️ Tunable.** Expose only the toolsets you need. List tools take `search`, `fields` and `limit` so the model fetches only what it needs.
 - **🧪 Tested.** The test suite runs against a mock FreeAgent API and OAuth server.
-- **🐳 Docker or a single binary.** Streamable HTTP for a long-running service (with a required bearer token), or stdio for desktop clients.
+- **📊 Charts when they help.** Ask how profit, cash or debtors have moved and an assistant that can draw charts, such as Claude Desktop, shows one with its answer.
+- **🐳 A bundle, a binary or Docker.** A one-file install for Claude Desktop, a single binary for anything that speaks stdio, or Streamable HTTP for a long-running service (with a required bearer token).
 
-## Quick start
+## Get started
 
-You need Go 1.26+ (or Docker), a FreeAgent account and an MCP client such as [Claude Code](https://claude.com/claude-code).
+You need a FreeAgent account and Claude. Setting up takes about five minutes, most of it creating an app in FreeAgent: FreeAgent has no shared sign-in for tools like this, so each person connects through an app of their own.
 
-**1. Create a FreeAgent app.** Sign in to the [FreeAgent Developer Dashboard](https://dev.freeagent.com), create an app, and add `http://localhost:8976/callback` as a redirect URI. Copy its **OAuth identifier** and **OAuth secret**. To experiment safely, create the app for the **sandbox** and a sandbox company at [api.sandbox.freeagent.com](https://api.sandbox.freeagent.com), and set `FREEAGENT_SANDBOX=true`.
+**First, create a FreeAgent app.** Sign in to the [FreeAgent Developer Dashboard](https://dev.freeagent.com), create an app (any name), and add `http://localhost:8976/callback` to its OAuth redirect URIs. Keep the page open: you'll need its **OAuth identifier** and **OAuth secret**.
 
-**2. Build and log in.**
+### Claude Desktop
 
-```sh
-make build
-export FREEAGENT_CLIENT_ID=... FREEAGENT_CLIENT_SECRET=...
-./bin/freeagent-mcp login     # open the URL it prints, log in and click Approve
-./bin/freeagent-mcp status    # check it worked
-```
+1. **Download [freeagent-mcp.mcpb](https://github.com/tomkp/freeagent-mcp/releases/latest/download/freeagent-mcp.mcpb)** and open it. Claude Desktop offers to install it.
+2. **Choose Install, paste the identifier and secret** when Claude asks for them, and switch the extension on.
+3. **Start a new chat and ask Claude to log in to FreeAgent.** It gives you a link; open it, log in and click **Approve**.
 
-**3. Connect your assistant** (stdio, read-only):
+Then ask *"How's my business doing?"*. It works on macOS and Windows.
 
-```sh
-claude mcp add freeagent \
-  -e FREEAGENT_CLIENT_ID=... -e FREEAGENT_CLIENT_SECRET=... \
-  -- /path/to/freeagent-mcp/bin/freeagent-mcp
-```
+If Claude says it can't see your FreeAgent data, or suggests a different connector, the extension is switched off. Open **Settings → Extensions**, switch FreeAgent on and start a new chat.
 
-Now ask *"How's my business doing?"*.
+### Claude Code
 
-### With Docker
+With [Homebrew](https://brew.sh), on macOS or Linux:
 
 ```sh
-cp example.env .env
-# Edit .env: FREEAGENT_CLIENT_ID, FREEAGENT_CLIENT_SECRET, and a random MCP_AUTH_TOKEN (openssl rand -hex 32)
-docker compose run --rm -p 127.0.0.1:8976:8976 freeagent-mcp login
-docker compose up -d
-claude mcp add --transport http freeagent http://<docker-host>:8080/mcp \
-  --header "Authorization: Bearer <MCP_AUTH_TOKEN>"
+brew install tomkp/tap/freeagent-mcp
+freeagent-mcp setup
 ```
 
-If your browser isn't on the Docker host, the page after **Approve** won't load. That's fine: copy the URL from the address bar and paste it into the terminal. You can also log in from the assistant with `freeagent_start_auth`: your MCP client shows you the link, and the server catches the redirect after you click **Approve** (or the assistant passes the address you paste to `freeagent_complete_auth`).
+`setup` asks for the identifier and secret, gives you a link to log in to FreeAgent and approve the app, saves both where only you can read them, and adds the server to Claude Code.
+
+### Anything else
+
+Windows and Linux downloads, building from source, Docker, the FreeAgent sandbox and other assistants such as Cursor are covered in **[Installing](docs/install.md)**.
 
 ## Turning on changes
 
-Out of the box the assistant can look but not touch. To let it make changes:
+Out of the box the assistant can look but not touch. To let it make changes, set these where the server gets its settings: the extension's settings in Claude Desktop (**Allow changes**, **Allow deleting**, **Allow emailing customers**), `-e` flags on `claude mcp add`, or `.env` with Docker.
 
 ```sh
 FREEAGENT_ALLOW_WRITES=true    # create and update contacts, invoices, bills, expenses, explanations, timeslips…
@@ -106,10 +102,12 @@ See the **[tool reference](docs/tools.md)** for every tool and argument. Ready-m
 
 | | |
 |---|---|
+| 📦 [Installing](docs/install.md) | Every way to install it, including Docker, the sandbox and other MCP clients |
 | ⚙️ [Configuration](docs/configuration.md) | Every environment variable, login and tokens, sandbox, Docker, MCP clients |
 | 🧰 [Tool reference](docs/tools.md) | Every tool and prompt, generated from the code |
 | 🛡️ [Security](docs/security.md) | Threat model, permission levels, what the switches cover |
 | 🛠️ [Development](docs/development.md) | Architecture, adding a tool, testing |
+| 🤝 [Contributing](CONTRIBUTING.md) · [Reporting a vulnerability](SECURITY.md) · [Changelog](CHANGELOG.md) | |
 
 ## Known gaps
 

@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    # Weekly, so a newly published vulnerability shows up without a push.
+    - cron: "23 6 * * 1"
 
 permissions:
   contents: read
@@ -16,14 +19,14 @@ jobs:
         # The two Go releases that get security fixes (go.mod's minimum is 1.26).
         go: [oldstable, stable]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ matrix.go }}
       - run: make lint
       - run: go test -race ./...
       - run: make docs-check
       # Fails on known vulnerabilities the code can reach, in Go itself or a dependency.
-      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+      - run: make vuln
       - if: matrix.go == 'stable'
         run: docker build .

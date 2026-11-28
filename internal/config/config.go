@@ -2,6 +2,7 @@
 package config
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -39,7 +40,12 @@ type FreeAgent struct {
 	Sandbox      bool
 	ClientID     string // the OAuth identifier from the FreeAgent developer dashboard
 	ClientSecret string // the OAuth secret; FreeAgent requires it for every token request
-	RedirectURI  string // must be one of the app's redirect URIs in the developer dashboard
+	// AppFile is where `freeagent-mcp setup` saves the OAuth identifier and secret. It is
+	// read when neither is set in the environment.
+	AppFile string
+	// AppFromFile is true when ClientID and ClientSecret came from AppFile.
+	AppFromFile bool
+	RedirectURI string // must be one of the app's redirect URIs in the developer dashboard
 	// LoginListen is the address that catches the browser's redirect after a login
 	// (FREEAGENT_LOGIN_LISTEN). Empty means the redirect URI's port on loopback.
 	LoginListen  string
@@ -237,19 +243,71 @@ func isLoopback(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-func defaultTokenFile(env Env, sandbox bool) string {
-	name := "tokens.json"
-	if sandbox {
-		name = "tokens-sandbox.json"
-	}
+// configDir is where the token file and the saved app credentials live by default.
+func configDir(env Env) string {
 	if dir, ok := env("XDG_CONFIG_HOME"); ok && dir != "" {
-		return filepath.Join(dir, "freeagent-mcp", name)
+		return filepath.Join(dir, "freeagent-mcp")
 	}
 	home, _ := env("HOME")
 	if home == "" {
 		home, _ = os.UserHomeDir()
 	}
-	return filepath.Join(home, ".config", "freeagent-mcp", name)
+	return filepath.Join(home, ".config", "freeagent-mcp")
+}
+
+func defaultTokenFile(env Env, sandbox bool) string {
+	if sandbox {
+		return filepath.Join(configDir(env), "tokens-sandbox.json")
+	}
+	return filepath.Join(configDir(env), "tokens.json")
+}
+
+// DefaultAppFile is where the OAuth identifier and secret are kept when they aren't in
+// the environment. The sandbox has its own file, since its apps are separate.
+func DefaultAppFile(env Env, sandbox bool) string {
+	if sandbox {
+		return filepath.Join(configDir(env), "app-sandbox.json")
+	}
+	return filepath.Join(configDir(env), "app.json")
+}
+
+// app is the content of AppFile.
+type app struct {
+	ClientID     string `json:"client_id"`
+	ClientSecret string `json:"client_secret"`
+}
+
+// loadApp reads the saved OAuth identifier and secret. A missing file is not an error.
+func loadApp(file string) (app, error) {
+	var a app
+	b, err := os.ReadFile(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return a, nil
+	}
+	if err != nil {
+		return a, fmt.Errorf("could not read the saved FreeAgent app (%s): %w", file, err)
+	}
+	if err := json.Unmarshal(b, &a); err != nil {
+		return a, fmt.Errorf("the saved FreeAgent app (%s) isn't valid JSON; delete it and run `freeagent-mcp setup` again", file)
+	}
+	a.ClientID, a.ClientSecret = strings.TrimSpace(a.ClientID), strings.TrimSpace(a.ClientSecret)
+	return a, nil
+}
+
+// SaveApp writes the OAuth identifier and secret to file, readable only by the user.
+func SaveApp(file, clientID, clientSecret string) error {
+	b, err := json.MarshalIndent(app{ClientID: clientID, ClientSecret: clientSecret}, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		return err
+	}
+	if err := os.WriteFile(file, append(b, '\n'), 0o600); err != nil {
+		return err
+	}
+	// WriteFile keeps the mode of a file that already existed.
+	return os.Chmod(file, 0o600)
 }
 
 // Load builds the configuration from the environment.
@@ -329,6 +387,17 @@ func Load(env Env) (*Config, error) {
 	f.LoginListen = get("FREEAGENT_LOGIN_LISTEN")
 	f.ClientID = get("FREEAGENT_CLIENT_ID")
 	f.ClientSecret = get("FREEAGENT_CLIENT_SECRET")
+	// The environment wins: the saved app is only used when it names neither.
+	f.AppFile = DefaultAppFile(env, f.Sandbox)
+	if f.ClientID == "" && f.ClientSecret == "" {
+		saved, err := loadApp(f.AppFile)
+		if err != nil {
+			return nil, err
+		}
+		if saved.ClientID != "" && saved.ClientSecret != "" {
+			f.ClientID, f.ClientSecret, f.AppFromFile = saved.ClientID, saved.ClientSecret, true
+		}
+	}
 	f.TokenFile = or(get("FREEAGENT_TOKEN_FILE"), defaultTokenFile(env, f.Sandbox))
 	f.RefreshToken = get("FREEAGENT_REFRESH_TOKEN")
 	f.AccessToken = get("FREEAGENT_ACCESS_TOKEN")

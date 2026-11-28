@@ -1,0 +1,57 @@
+name: Registry
+
+# Lists a release in the MCP Registry (https://registry.modelcontextprotocol.io), where
+# clients and directories look servers up. The listing points at the release's MCP Bundle
+# and carries its checksum. The release workflow calls this; run it by hand for a tag to
+# try again if the registry was unavailable.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to list, such as v1.2.3
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # The registry accepts the name io.github.tomkp/freeagent-mcp on the strength of this
+      # workflow's GitHub identity, so there is no secret to keep.
+      id-token: write
+    env:
+      TAG: ${{ inputs.tag }}
+      # Pinned, with the checksum GitHub reports for the release asset. Change both together.
+      PUBLISHER_VERSION: v1.8.21
+      PUBLISHER_SHA256: ca2e5b24e8fc2718be4bb58ab086b39b7d60c79840c24b2057bc3f36d6ab2a59
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Write server.json for the release's bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$TAG" --pattern freeagent-mcp.mcpb
+          sum=$(sha256sum freeagent-mcp.mcpb | cut -d' ' -f1)
+          go run ./cmd/gen-tool-docs -server-json "${TAG#v}" -sha256 "$sum" > server.json
+          cat server.json
+      - name: Install mcp-publisher
+        run: |
+          curl -fsSL -o publisher.tar.gz \
+            "https://github.com/modelcontextprotocol/registry/releases/download/$PUBLISHER_VERSION/mcp-publisher_linux_amd64.tar.gz"
+          echo "$PUBLISHER_SHA256  publisher.tar.gz" | sha256sum -c -
+          tar -xzf publisher.tar.gz mcp-publisher
+      - run: ./mcp-publisher validate
+      - run: ./mcp-publisher login github-oidc
+      - run: ./mcp-publisher publish

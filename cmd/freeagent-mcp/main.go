@@ -1,6 +1,7 @@
 // Command freeagent-mcp is a Model Context Protocol server for FreeAgent.
 //
 //	freeagent-mcp              serve MCP (stdio, or Streamable HTTP with MCP_TRANSPORT=http)
+//	freeagent-mcp setup        set up from scratch: your FreeAgent app, the login, and Claude Code
 //	freeagent-mcp login        log in to FreeAgent in a browser and save the tokens
 //	freeagent-mcp status       show the login status
 //	freeagent-mcp healthcheck  check the HTTP server is up (for Docker HEALTHCHECK)
@@ -13,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -43,6 +45,8 @@ func main() {
 	switch cmd {
 	case "serve":
 		err = serve()
+	case "setup":
+		err = setup()
 	case "login":
 		err = login()
 	case "status":
@@ -66,12 +70,15 @@ const usage = `Usage: freeagent-mcp [command]
 
 Commands:
   serve        Serve MCP (default). stdio, or Streamable HTTP with MCP_TRANSPORT=http
+  setup        Set up from scratch: asks for your FreeAgent app's OAuth identifier and
+               secret, logs in, saves both and offers to add the server to Claude Code
   login        Log in to FreeAgent in a browser and save the tokens to FREEAGENT_TOKEN_FILE
   status       Show whether the server is logged in
   healthcheck  Exit 0 if the HTTP server answers /health (for Docker HEALTHCHECK)
   version      Print the version
 
-Configuration is by environment variable; see docs/configuration.md.
+New here? Run "freeagent-mcp setup". Configuration is by environment variable; see
+https://github.com/tomkp/freeagent-mcp/blob/main/docs/configuration.md.
 `
 
 // load reads the configuration and creates the client. Only serve uses the MCP transport, so
@@ -144,55 +151,77 @@ func serve() error {
 	return httpserver.Serve(srv, cfg.HTTP)
 }
 
-// login runs the OAuth flow from a terminal. The browser is sent back to
-// FREEAGENT_REDIRECT_URI; when that is a loopback address, a one-off listener
-// catches the code. The user can also paste the URL from the browser's
-// address bar, which works when the browser can't reach this machine.
+// login runs the OAuth flow from a terminal.
 func login() error {
 	cfg, client, err := load(false)
 	if err != nil {
 		return err
 	}
+	return signIn(cfg.FreeAgent, client, readLines(os.Stdin), os.Stderr)
+}
+
+// readLines sends each line read from r and closes the channel when input ends. One
+// reader serves every prompt, so a line typed for one question can't be taken by another.
+func readLines(r io.Reader) <-chan string {
+	lines := make(chan string)
+	go func() {
+		defer close(lines)
+		scanner := bufio.NewScanner(r)
+		scanner.Buffer(make([]byte, 64*1024), 64*1024)
+		for scanner.Scan() {
+			lines <- scanner.Text()
+		}
+	}()
+	return lines
+}
+
+// signIn runs the OAuth flow at a terminal. The browser is sent back to
+// FREEAGENT_REDIRECT_URI; when that is a loopback address, a one-off listener
+// catches the code. The user can also paste the URL from the browser's
+// address bar, which works when the browser can't reach this machine.
+func signIn(fa config.FreeAgent, client *freeagent.Client, lines <-chan string, out io.Writer) error {
+	say := func(format string, args ...any) { _, _ = fmt.Fprintf(out, format, args...) }
 	start, err := client.Auth.StartLogin()
 	if err != nil {
 		return err
 	}
 
-	results := make(chan string, 2)
+	var caught <-chan string
 	if catcher, err := client.Auth.CatchRedirect(start.State); err != nil {
-		log.Printf("%v; paste the URL instead.", err)
+		say("%v; paste the URL instead.\n", err)
 	} else {
 		defer catcher.Close()
-		go func() {
-			if u, ok := <-catcher.Results(); ok {
-				results <- u
-			}
-		}()
+		caught = catcher.Results()
 	}
 
 	env := "FreeAgent"
-	if cfg.FreeAgent.Sandbox {
+	if fa.Sandbox {
 		env = "the FreeAgent sandbox"
 	}
-	fmt.Fprintf(os.Stderr, "\nOpen this URL in a browser, log in to %s and click Approve:\n\n  %s\n\n", env, start.URL)
-	fmt.Fprintf(os.Stderr, "Waiting for the redirect to %s ...\n", cfg.FreeAgent.RedirectURI)
-	fmt.Fprintf(os.Stderr, "If the browser shows an error page instead, copy the full URL from its address bar and paste it here:\n> ")
-	go func() {
-		scanner := bufio.NewScanner(os.Stdin)
-		scanner.Buffer(make([]byte, 64*1024), 64*1024)
-		for scanner.Scan() {
-			if line := strings.TrimSpace(scanner.Text()); line != "" {
-				results <- line
-				return
-			}
-		}
-	}()
+	say("\nOpen this URL in a browser, log in to %s and click Approve:\n\n  %s\n\n", env, start.URL)
+	say("Waiting for the redirect to %s ...\n", fa.RedirectURI)
+	say("If the browser shows an error page instead, copy the full URL from its address bar and paste it here:\n> ")
 
+	timeout := time.After(15 * time.Minute)
 	var redirected string
-	select {
-	case redirected = <-results:
-	case <-time.After(15 * time.Minute):
-		return errors.New("timed out waiting for the login")
+	for redirected == "" {
+		if caught == nil && lines == nil {
+			return errors.New("the login can't finish: nothing is listening for the redirect and there is no input to paste the URL into")
+		}
+		select {
+		case u, ok := <-caught:
+			if !ok {
+				caught = nil
+			}
+			redirected = u
+		case line, ok := <-lines:
+			if !ok {
+				lines = nil
+			}
+			redirected = strings.TrimSpace(line)
+		case <-timeout:
+			return errors.New("timed out waiting for the login")
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -200,21 +229,29 @@ func login() error {
 	if err != nil {
 		return err
 	}
-	var me map[string]any
-	if client.Get(ctx, "/users/me", nil, &me) == nil {
-		u, _ := me["user"].(map[string]any)
-		fmt.Fprintf(os.Stderr, "\nLogged in to %s as %v %v (%v).\n", env, u["first_name"], u["last_name"], u["email"])
+	if name, err := whoAmI(ctx, client); err == nil {
+		say("\nLogged in to %s as %s.\n", env, name)
 	} else {
-		fmt.Fprintf(os.Stderr, "\nLogged in to %s.\n", env)
+		say("\nLogged in to %s.\n", env)
 	}
-	fmt.Fprintf(os.Stderr, "Tokens saved to %v.\n", res["token_file"])
+	say("Tokens saved to %v.\n", res["token_file"])
 	if w, ok := res["warning"]; ok {
-		fmt.Fprintf(os.Stderr, "Warning: %v\n", w)
+		say("Warning: %v\n", w)
 	}
 	if hr, _ := res["has_refresh_token"].(bool); !hr {
-		fmt.Fprintln(os.Stderr, "Warning: no refresh token was issued. You'll need to log in again within the hour.")
+		say("Warning: no refresh token was issued. You'll need to log in again within the hour.\n")
 	}
 	return nil
+}
+
+// whoAmI names the FreeAgent user the server is logged in as.
+func whoAmI(ctx context.Context, client *freeagent.Client) (string, error) {
+	var me map[string]any
+	if err := client.Get(ctx, "/users/me", nil, &me); err != nil {
+		return "", err
+	}
+	u, _ := me["user"].(map[string]any)
+	return fmt.Sprintf("%v %v (%v)", u["first_name"], u["last_name"], u["email"]), nil
 }
 
 func status() error {

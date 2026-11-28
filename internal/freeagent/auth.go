@@ -211,6 +211,17 @@ func (a *Auth) lockTokens(ctx context.Context) (func(), error) {
 	return func() {}, nil
 }
 
+// CredentialFiles are the files that hold credentials: the token file and, when one is
+// configured, the saved app (the OAuth identifier and secret). Tools must never read or
+// write them.
+func (a *Auth) CredentialFiles() []string {
+	files := []string{a.Store.File}
+	if a.cfg.AppFile != "" {
+		files = append(files, a.cfg.AppFile)
+	}
+	return files
+}
+
 // HasCredentials reports whether any credentials are available (they may still be expired or revoked).
 func (a *Auth) HasCredentials() bool {
 	a.mu.Lock()

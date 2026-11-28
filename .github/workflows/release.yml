@@ -1,0 +1,162 @@
+name: Release
+
+# Pushing a tag such as v1.2.3 publishes a GitHub release with binaries for every platform,
+# a multi-arch image at ghcr.io/<owner>/freeagent-mcp and (for a full release) the Homebrew
+# formula in <owner>/homebrew-tap. The release notes are that
+# version's section of CHANGELOG.md, so rename "Unreleased" before tagging (a pre-release
+# such as v1.2.3-rc.1 uses "Unreleased" as it stands).
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - id: version
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      # A pre-release (v1.2.3-rc.1) takes its notes from the Unreleased section.
+      - name: The changelog has a section for this version
+        run: |
+          section="${{ steps.version.outputs.version }}"
+          case "$section" in *-*) section=Unreleased ;; esac
+          awk -v v="$section" '
+            /^## / { on = ($2 == v) ; next }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md || { echo "CHANGELOG.md has no section for $section"; exit 1; }
+      - run: make lint
+      - run: go test -race ./...
+        env:
+          CGO_ENABLED: "1"
+      - run: make vuln
+      - run: make docs-check
+      - uses: actions/upload-artifact@v7
+        with:
+          name: notes
+          path: notes.md
+
+  binaries:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v8
+        with:
+          name: notes
+      - run: make dist VERSION=${{ needs.check.outputs.version }}
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prerelease=
+          case "$GITHUB_REF_NAME" in *-*) prerelease=--prerelease ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag $prerelease
+
+  image:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+      # The Dockerfile cross-compiles, so both platforms build without emulation.
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          build-args: VERSION=${{ needs.check.outputs.version }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          push: true
+
+  # The MCP Bundle that Claude Desktop installs with a double-click. It is built on a Mac
+  # because the universal macOS binary inside it needs lipo and codesign.
+  bundle:
+    needs: [check, binaries]
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: make bundle VERSION=${{ needs.check.outputs.version }}
+      - name: Add it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" dist/freeagent-mcp.mcpb
+
+  # Lists the release, by its bundle, in the MCP Registry. Pre-releases aren't listed.
+  registry:
+    needs: bundle
+    if: ${{ !contains(github.ref_name, '-') }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/registry.yml
+    with:
+      tag: ${{ github.ref_name }}
+
+  # Updates the formula in the tap so `brew install tomkp/tap/freeagent-mcp` gets this release.
+  # It pushes with a deploy key for the tap, kept in the HOMEBREW_TAP_DEPLOY_KEY secret;
+  # without the secret the job does nothing. Pre-releases don't reach the tap.
+  homebrew:
+    needs: [check, binaries]
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    env:
+      TAP_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - if: env.TAP_KEY != ''
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ github.repository_owner }}/homebrew-tap
+          ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          path: tap
+      - name: Write and push the formula
+        if: env.TAP_KEY != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --pattern checksums.txt
+          mkdir -p tap/Formula
+          packaging/homebrew-formula.sh "$VERSION" checksums.txt > tap/Formula/freeagent-mcp.rb
+          cd tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/freeagent-mcp.rb
+          git diff --cached --quiet || git commit -m "freeagent-mcp $VERSION"
+          git push

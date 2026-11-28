@@ -188,25 +188,36 @@ func resolveExisting(p string) string {
 	return filepath.Join(resolveExisting(parent), filepath.Base(p))
 }
 
-// isTokenPath reports whether p is the token file or one of its lock and temporary files.
+// isTokenPath reports whether p is a file that holds credentials (the token file or the
+// saved app) or one of its lock and temporary files.
 func (c *Context) isTokenPath(p string) bool {
 	if c.Client == nil || c.Client.Auth == nil {
 		return false
 	}
-	tf, err := filepath.Abs(c.Client.Auth.Store.File)
-	if err != nil {
-		return false
+	for _, file := range c.Client.Auth.CredentialFiles() {
+		abs, err := filepath.Abs(file)
+		if err != nil {
+			continue
+		}
+		abs = resolveExisting(abs)
+		if p == abs || strings.HasPrefix(p, abs+".") {
+			return true
+		}
 	}
-	tf = resolveExisting(tf)
-	return p == tf || strings.HasPrefix(p, tf+".")
+	return false
 }
 
+// isTokenFile reports whether an open file is one that holds credentials, however it was reached.
 func (c *Context) isTokenFile(st os.FileInfo) bool {
 	if c.Client == nil || c.Client.Auth == nil {
 		return false
 	}
-	tst, err := os.Stat(c.Client.Auth.Store.File)
-	return err == nil && os.SameFile(st, tst)
+	for _, file := range c.Client.Auth.CredentialFiles() {
+		if cst, err := os.Stat(file); err == nil && os.SameFile(st, cst) {
+			return true
+		}
+	}
+	return false
 }
 
 // maxLocalFileBytes caps files read from FREEAGENT_FILES_DIR (bank statements can be

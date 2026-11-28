@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>freeagent-mcp: talk to your books</title>
+<meta name="description" content="Connect Claude to your FreeAgent account and ask about invoices, bills, bank transactions, profit and VAT in plain English. Open source, read-only unless you say otherwise, and you approve every change.">
+<meta property="og:title" content="freeagent-mcp: talk to your books">
+<meta property="og:description" content="Ask about your invoices, bills, bank transactions, profit and VAT in plain English. Open source, read-only unless you say otherwise.">
+<meta property="og:image" content="https://tomkp.github.io/freeagent-mcp/icon.png">
+<meta property="og:type" content="website">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top wrap">
+  <a class="brand" href="./"><img src="icon.svg" width="28" height="28" alt="">freeagent-mcp</a>
+  <nav>
+    <a href="#install">Install</a>
+    <a href="https://github.com/tomkp/freeagent-mcp/blob/main/docs/tools.md">What it can do</a>
+    <a href="https://github.com/tomkp/freeagent-mcp">GitHub</a>
+  </nav>
+</header>
+
+<main>
+
+<section class="hero wrap">
+  <div class="pitch">
+    <h1>Talk to your books.</h1>
+    <p class="lede">freeagent-mcp connects Claude to your FreeAgent account. Ask about invoices, bills, bank transactions, profit and VAT in plain English, and, if you allow it, have the bookkeeping done while you check each change.</p>
+    <p class="actions">
+      <a class="button" href="https://github.com/tomkp/freeagent-mcp/releases/latest/download/freeagent-mcp.mcpb">Download for Claude Desktop</a>
+      <a class="quiet" href="#install">or install another way</a>
+    </p>
+    <p class="small">Free and open source. macOS and Windows. You'll need a FreeAgent account.</p>
+  </div>
+
+  <figure class="exchange">
+    <p class="asked">How's the business looking this month?</p>
+    <div class="answer">
+      <p>You have £18,240 across two bank accounts, with 14 transactions waiting to be explained. Customers owe you £7,800 on three invoices; INV-042 to Example Client Ltd (£2,400) is 12&nbsp;days overdue.</p>
+      <p>You owe £312 on two bills, both due next week, and your VAT return for the quarter to 31&nbsp;October is due on 7&nbsp;December. Want me to draft a chaser for INV-042?</p>
+    </div>
+    <figcaption>An example. The figures are made up; yours come from your own books.</figcaption>
+  </figure>
+</section>
+
+<svg class="trace" viewBox="0 0 1200 60" preserveAspectRatio="none" aria-hidden="true">
+  <path d="M0 44 H420 V30 H456 V44 H470 V16 H506 V44 H520 V24 H556 V44 H1200" />
+</svg>
+
+<section class="wrap examples">
+  <h2>Answers, and charts when you ask</h2>
+  <p class="intro">Ask a question and Claude answers from your own books. Ask for a chart and it draws one.</p>
+
+  <div class="pair" id="profit">
+    <div class="card">
+      <p class="ctitle">Profit by month, June – November</p>
+      <p class="cunit">£ thousand</p>
+      <svg class="chart" viewBox="0 -10 300 108" role="img" aria-label="Bar chart of profit in each of six months: 5.2, 6.8, 4.1, 7.4, 6.1 and 8.3 thousand pounds.">
+        <g class="grid"><line x1="24" y1="80" x2="300" y2="80"/><line x1="24" y1="53.3" x2="300" y2="53.3"/><line x1="24" y1="26.7" x2="300" y2="26.7"/><line x1="24" y1="0" x2="300" y2="0"/></g>
+        <g class="axis"><text x="18" y="83" text-anchor="end">0</text><text x="18" y="56.3" text-anchor="end">3</text><text x="18" y="29.7" text-anchor="end">6</text><text x="18" y="3" text-anchor="end">9</text>
+        <rect class="bar" x="34" y="33.8" width="30" height="46.2" rx="2"/><text class="val" x="49" y="29.8" text-anchor="middle">5.2</text><text x="49" y="94" text-anchor="middle">Jun</text>
+        <rect class="bar" x="79" y="19.6" width="30" height="60.4" rx="2"/><text class="val" x="94" y="15.6" text-anchor="middle">6.8</text><text x="94" y="94" text-anchor="middle">Jul</text>
+        <rect class="bar dim" x="124" y="43.6" width="30" height="36.4" rx="2"/><text class="val" x="139" y="39.6" text-anchor="middle">4.1</text><text x="139" y="94" text-anchor="middle">Aug</text>
+        <rect class="bar" x="169" y="14.2" width="30" height="65.8" rx="2"/><text class="val" x="184" y="10.2" text-anchor="middle">7.4</text><text x="184" y="94" text-anchor="middle">Sep</text>
+        <rect class="bar" x="214" y="25.8" width="30" height="54.2" rx="2"/><text class="val" x="229" y="21.8" text-anchor="middle">6.1</text><text x="229" y="94" text-anchor="middle">Oct</text>
+        <rect class="bar" x="259" y="6.2" width="30" height="73.8" rx="2"/><text class="val" x="274" y="2.2" text-anchor="middle">8.3</text><text x="274" y="94" text-anchor="middle">Nov</text></g>
+      </svg>
+    </div>
+    <div class="chat">
+      <p class="asked">What was my profit each month since June? Chart it.</p>
+      <p class="used"><img src="icon.svg" width="18" height="18" alt=""> Used FreeAgent</p>
+      <p>You made <strong>£37,900</strong> over the six months, about £6,300 a month. November was the best at <strong>£8,300</strong>.</p>
+      <p>August was the low point at £4,100. Sales were normal that month; the dip is the £2,150 annual insurance renewal landing in one go.</p>
+      <p>Leave that out and every month falls between £6,100 and £8,300, drifting upwards.</p>
+    </div>
+  </div><!-- /pair -->
+
+  <div class="pair" id="debtors">
+    <div class="card">
+      <p class="ctitle">What customers owe, by age</p>
+      <p class="cunit">£</p>
+      <svg class="chart" viewBox="0 -10 300 108" role="img" aria-label="Bar chart of money owed by customers: 4,200 pounds not yet due, 2,400 up to 30 days overdue, 1,200 between 31 and 60 days overdue, and nothing older.">
+        <g class="grid"><line x1="24" y1="80" x2="300" y2="80"/><line x1="24" y1="53.3" x2="300" y2="53.3"/><line x1="24" y1="26.7" x2="300" y2="26.7"/><line x1="24" y1="0" x2="300" y2="0"/></g>
+        <g class="axis"><text x="18" y="83" text-anchor="end">0</text><text x="18" y="56.3" text-anchor="end">1.5k</text><text x="18" y="29.7" text-anchor="end">3k</text><text x="18" y="3" text-anchor="end">4.5k</text>
+        <rect class="bar" x="38.5" y="5.3" width="40" height="74.7" rx="2"/><text class="val" x="58.5" y="1.3" text-anchor="middle">£4,200</text><text x="58.5" y="94" text-anchor="middle">Not due</text>
+        <rect class="bar due" x="107.5" y="37.3" width="40" height="42.7" rx="2"/><text class="val" x="127.5" y="33.3" text-anchor="middle">£2,400</text><text x="127.5" y="94" text-anchor="middle">1–30 days</text>
+        <rect class="bar due" x="176.5" y="58.7" width="40" height="21.3" rx="2"/><text class="val" x="196.5" y="54.7" text-anchor="middle">£1,200</text><text x="196.5" y="94" text-anchor="middle">31–60 days</text>
+        <text class="val" x="265.5" y="76" text-anchor="middle">£0</text><text x="265.5" y="94" text-anchor="middle">Over 60</text></g>
+      </svg>
+    </div>
+    <div class="chat">
+      <p class="asked">Who owes me money, and how late is it? Show me a chart.</p>
+      <p class="used"><img src="icon.svg" width="18" height="18" alt=""> Used FreeAgent</p>
+      <p>Three invoices are unpaid, <strong>£7,800</strong> in all. £4,200 isn't due yet.</p>
+      <p>Two are late: INV-042 to Example Client Ltd, <strong>£2,400</strong> and 12 days overdue, and INV-037 to Sample Studio, <strong>£1,200</strong> and 41 days overdue.</p>
+      <p>Sample Studio has paid late on each of its last three invoices, by about five weeks. I can draft a chaser for both if you'd like.</p>
+    </div>
+  </div><!-- /pair -->
+
+  <div class="pair" id="costs">
+    <div class="card">
+      <p class="ctitle">Biggest costs, August – October</p>
+      <p class="cunit">£</p>
+      <svg class="chart" viewBox="0 -6 300 104" role="img" aria-label="Bar chart of the four largest cost categories in a quarter: software 1,140 pounds, office costs 810, travel 460 and insurance 390.">
+        <g class="grid"><line x1="0" y1="78" x2="300" y2="78"/></g>
+        <g class="axis"><rect class="bar" x="8" y="16.0" width="58" height="62.0" rx="3"/><text class="val" x="37" y="11.0" text-anchor="middle">£1,140</text><text x="37" y="93" text-anchor="middle">Software</text><rect class="bar" x="82" y="33.9" width="58" height="44.1" rx="3"/><text class="val" x="111" y="28.9" text-anchor="middle">£810</text><text x="111" y="93" text-anchor="middle">Office costs</text><rect class="bar" x="156" y="53.0" width="58" height="25.0" rx="3"/><text class="val" x="185" y="48.0" text-anchor="middle">£460</text><text x="185" y="93" text-anchor="middle">Travel</text><rect class="bar" x="230" y="56.8" width="58" height="21.2" rx="3"/><text class="val" x="259" y="51.8" text-anchor="middle">£390</text><text x="259" y="93" text-anchor="middle">Insurance</text></g>
+      </svg>
+    </div>
+    <div class="chat">
+      <p class="asked">What were my biggest costs last quarter? Chart the top four.</p>
+      <p class="used"><img src="icon.svg" width="18" height="18" alt=""> Used FreeAgent</p>
+      <p>Software came first at <strong>£1,140</strong>, then office costs at £810, travel at £460 and insurance at £390. Together that is £2,800 of the quarter's £3,450.</p>
+      <p>Software is up from £870 the quarter before. Two subscriptions started in September and account for all of the rise.</p>
+      <p>Six bank transactions from October are still unexplained, so these totals may move a little once they are.</p>
+    </div>
+  </div><!-- /pair -->
+
+  <p class="note">Drawn for this page with made-up figures, after what Claude Desktop produces. Claude Desktop draws charts when you ask for one; assistants that run in a terminal answer in words.</p>
+</section>
+
+<section class="wrap split">
+  <h2>Things to ask</h2>
+  <ol class="questions">
+    <li>Give me a health check of the business.</li>
+    <li>Go through my unexplained bank transactions and suggest how to explain each one.</li>
+    <li>Here's a receipt for a train ticket to Leeds. I paid it personally; claim it as an expense.</li>
+    <li>Which invoices are overdue? Draft a chasing email for each customer.</li>
+    <li>What was my profit last quarter, and what were the biggest costs?</li>
+    <li>Invoice Example Client Ltd for the unbilled time on the website project.</li>
+  </ol>
+</section>
+
+<section class="wrap split">
+  <h2>What it covers</h2>
+  <div>
+    <dl class="reads">
+      <div><dt>Sales</dt><dd>Invoices, estimates and credit notes: drafting, sending, chasing, and their PDFs.</dd></div>
+      <div><dt>Purchases</dt><dd>Supplier bills and out-of-pocket expenses, with receipts attached, and mileage.</dd></div>
+      <div><dt>Banking</dt><dd>Accounts, balances and transactions, and explaining each one: a category, an invoice paid, a bill settled, a transfer.</dd></div>
+      <div><dt>Contacts and projects</dt><dd>Customers and suppliers, projects, tasks, timeslips and timers.</dd></div>
+      <div><dt>The accounts</dt><dd>Profit and loss, balance sheet, trial balance, cash flow, and who owes what. Read-only.</dd></div>
+      <div><dt>Tax</dt><dd>The tax timeline, VAT returns and corporation tax returns. Read-only: it never files anything.</dd></div>
+    </dl>
+    <p class="note">The <a href="https://github.com/tomkp/freeagent-mcp/blob/main/docs/tools.md">tool reference</a> lists everything. You can leave out any group you'd rather the assistant didn't see.</p>
+  </div>
+</section>
+
+<section class="wrap split" id="install">
+  <h2>Install</h2>
+  <div>
+    <p><strong>First, create a FreeAgent app.</strong> FreeAgent has no shared sign-in for tools like this, so you connect through an app of your own. Sign in to the <a href="https://dev.freeagent.com">FreeAgent Developer Dashboard</a>, create an app, and add <code>http://localhost:8976/callback</code> to its OAuth redirect URIs. You'll need its OAuth identifier and OAuth secret.</p>
+    <div class="routes">
+      <div>
+        <h3>Claude Desktop</h3>
+        <ol class="steps">
+          <li><strong>Download <a href="https://github.com/tomkp/freeagent-mcp/releases/latest/download/freeagent-mcp.mcpb">freeagent-mcp.mcpb</a></strong> and open it. Claude Desktop offers to install it.</li>
+          <li><strong>Choose Install, paste the identifier and secret</strong> when Claude asks, and switch the extension on.</li>
+          <li><strong>Start a new chat and ask Claude to log in to FreeAgent.</strong> It gives you a link; open it, log in and click Approve.</li>
+        </ol>
+        <p>Then ask how the business is doing.</p>
+        <p class="note">If Claude says it can't see your FreeAgent data, or suggests a different connector, the extension is switched off. Open Settings → Extensions, switch FreeAgent on and start a new chat.</p>
+      </div>
+      <div>
+        <h3>Claude Code</h3>
+        <p>With <a href="https://brew.sh">Homebrew</a>, on macOS or Linux:</p>
+        <pre><code>brew install tomkp/tap/freeagent-mcp
+freeagent-mcp setup</code></pre>
+        <p><code>setup</code> asks for the identifier and secret, gives you the link to log in with, and adds the server to Claude Code.</p>
+        <h3>Anything else</h3>
+        <p>Windows and Linux downloads, Docker, the FreeAgent sandbox, and other assistants such as Cursor are in the <a href="https://github.com/tomkp/freeagent-mcp/blob/main/docs/install.md">install guide</a>.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="wrap split">
+  <h2>Is it safe?</h2>
+  <div class="plain">
+    <p><strong>It can look but not touch, until you say otherwise.</strong> Changes are off to begin with. Deleting has a second switch, and emailing your customers a third.</p>
+    <p><strong>You approve every change.</strong> With changes on, the server shows you what it is about to send, such as <code>category: 285 → 250</code> or the email to a customer, and waits for you to accept it. The answer comes from you, not the assistant, and an assistant that can't ask you can't make the change.</p>
+    <p><strong>It never sees your FreeAgent password.</strong> You log in on FreeAgent's own page and approve the app you created. Delete that app in the Developer Dashboard and it is cut off.</p>
+    <p><strong>It runs on your own computer.</strong> There is no freeagent-mcp service in the middle. Your data goes from FreeAgent to your computer, and what the assistant looks up goes to the assistant, like anything else you tell it.</p>
+    <p class="note">The <a href="https://github.com/tomkp/freeagent-mcp/blob/main/docs/security.md">security notes</a> say what protects your books and what doesn't. Read them before turning on changes. The code is <a href="https://github.com/tomkp/freeagent-mcp">open</a> for anyone to check.</p>
+  </div>
+</section>
+
+<section class="wrap split">
+  <h2>What it can't do</h2>
+  <div class="plain">
+    <p>Users and permissions, Direct Debit collection and filing tax returns are deliberately out of reach.</p>
+    <p>Payroll, self assessment, stock, capital assets and price lists have no tools of their own.</p>
+    <p>FreeAgent's sign-in has no finer permissions: the assistant can reach whatever the person who approved the app can. To limit that, approve it as a FreeAgent user with a lower permission level.</p>
+    <p>It reports what your books show and does what you approve. It isn't an accountant, and it isn't tax advice.</p>
+  </div>
+</section>
+
+</main>
+
+<footer class="wrap">
+  <p>freeagent-mcp is an independent community project, released under the <a href="https://github.com/tomkp/freeagent-mcp/blob/main/LICENSE">MIT licence</a>. It is not affiliated with, endorsed by or sponsored by FreeAgent Central Ltd. "FreeAgent" is a trademark of FreeAgent Central Ltd.</p>
+  <p><a href="https://github.com/tomkp/freeagent-mcp">Source</a> · <a href="https://github.com/tomkp/freeagent-mcp/blob/main/CHANGELOG.md">Changelog</a> · <a href="https://github.com/tomkp/freeagent-mcp/issues">Report a problem</a></p>
+</footer>
+
+</body>
+</html>

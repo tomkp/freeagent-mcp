@@ -571,3 +571,16 @@ func TestAbsentOptionalQuantitiesAreNotSent(t *testing.T) {
 		t.Errorf("update expense body: %v", b)
 	}
 }
+
+func TestResolveVersion(t *testing.T) {
+	for _, c := range []struct{ linked, module, want string }{
+		{"1.2.3", "v9.9.9", "1.2.3"},
+		{devVersion, "v1.4.0", "1.4.0"},
+		{devVersion, "", devVersion},
+		{devVersion, "(devel)", devVersion},
+	} {
+		if got := resolveVersion(c.linked, c.module); got != c.want {
+			t.Errorf("resolveVersion(%q, %q) = %q, want %q", c.linked, c.module, got, c.want)
+		}
+	}
+}

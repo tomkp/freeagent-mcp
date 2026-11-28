@@ -3,7 +3,9 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -132,4 +134,43 @@ func body(t *testing.T, r *fatest.Request, key string) map[string]any {
 		t.Fatalf("request body has no %q: %v", key, r.Body)
 	}
 	return inner
+}
+
+// The files that hold credentials can't be read or written through FREEAGENT_FILES_DIR,
+// even when that directory is the one they live in.
+func TestCredentialFilesAreRefused(t *testing.T) {
+	m := fatest.New()
+	t.Cleanup(m.Server.Close)
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := m.Config(filepath.Join(dir, "tokens.json"))
+	cfg.AppFile = filepath.Join(dir, "app.json")
+	for _, file := range []string{cfg.TokenFile, cfg.AppFile, filepath.Join(dir, "receipt.txt")} {
+		if err := os.WriteFile(file, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	client, err := freeagent.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &Context{Client: client, Tools: config.Tools{FilesDir: dir}}
+	for _, name := range []string{"tokens.json", "app.json", "app.json.tmp"} {
+		if _, err := c.filesPath(name); err == nil || !strings.Contains(err.Error(), "holds credentials") {
+			t.Errorf("filesPath(%s) = %v", name, err)
+		}
+	}
+	// Reached by another name, the file itself is still recognised.
+	link := filepath.Join(dir, "notes.json")
+	if err := os.Link(cfg.AppFile, link); err != nil {
+		t.Skip("no hard links here:", err)
+	}
+	if _, err := c.readLocalFile("notes.json"); err == nil || !strings.Contains(err.Error(), "holds credentials") {
+		t.Errorf("reading the app file through a link = %v", err)
+	}
+	if _, err := c.readLocalFile("receipt.txt"); err != nil {
+		t.Errorf("an ordinary file was refused: %v", err)
+	}
 }
