@@ -59,13 +59,15 @@ jobs:
         with:
           name: notes
       - run: make dist VERSION=${{ needs.check.outputs.version }}
-      - name: Publish the release
+      # A draft, so the release isn't the latest one until its bundle is there: the README
+      # and the site link to releases/latest/download/freeagent-mcp.mcpb.
+      - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           prerelease=
           case "$GITHUB_REF_NAME" in *-*) prerelease=--prerelease ;; esac
-          gh release create "$GITHUB_REF_NAME" dist/* \
+          gh release create "$GITHUB_REF_NAME" dist/* --draft \
             --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag $prerelease
 
   image:
@@ -112,10 +114,12 @@ jobs:
         with:
           go-version-file: go.mod
       - run: make bundle VERSION=${{ needs.check.outputs.version }}
-      - name: Add it to the release
+      - name: Add it to the release and publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" dist/freeagent-mcp.mcpb
+        run: |
+          gh release upload "$GITHUB_REF_NAME" dist/freeagent-mcp.mcpb
+          gh release edit "$GITHUB_REF_NAME" --draft=false
 
   # Lists the release, by its bundle, in the MCP Registry. Pre-releases aren't listed.
   registry:
@@ -132,7 +136,8 @@ jobs:
   # It pushes with a deploy key for the tap, kept in the HOMEBREW_TAP_DEPLOY_KEY secret;
   # without the secret the job does nothing. Pre-releases don't reach the tap.
   homebrew:
-    needs: [check, binaries]
+    # After the bundle job, which publishes the release the formula downloads from.
+    needs: [check, bundle]
     if: ${{ !contains(github.ref_name, '-') }}
     runs-on: ubuntu-latest
     env:
