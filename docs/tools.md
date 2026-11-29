@@ -59,7 +59,7 @@ Finish a login started with freeagent_start_auth by exchanging the authorisation
 
 🟢 read
 
-Show whether this server is logged in to FreeAgent: production or sandbox, where the tokens come from, when the access token expires and whether a refresh token is available. Never shows the tokens themselves.
+Show whether this server is logged in to FreeAgent: production or sandbox, where the tokens come from, when the access token expires and whether a refresh token is available. Never shows the tokens themselves. Also gives the server's version and, when a newer one has been released, update_available with how to get it: pass that on to the user.
 
 _No arguments._
 

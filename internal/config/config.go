@@ -74,6 +74,11 @@ type Tools struct {
 	RawAllow []string
 	// RawReadOnly keeps the raw API tool to reading even when writes are on (FREEAGENT_RAW_READ_ONLY).
 	RawReadOnly bool
+	// UpdateCheck lets the server ask GitHub, once a day, whether a newer release exists
+	// (FREEAGENT_UPDATE_CHECK). Load turns it on by default.
+	UpdateCheck bool
+	// UpdateNotice, when set, returns the sentence that says a newer release exists, or "".
+	UpdateNotice func() string
 	// APIURL is the API root, used to turn record IDs into the URLs FreeAgent uses as references.
 	APIURL string
 	// Confirm is which kinds of change wait for the user's go-ahead in the MCP client
@@ -445,6 +450,9 @@ func Load(env Env) (*Config, error) {
 		return nil, err
 	}
 	if t.RawReadOnly, err = boolValue("FREEAGENT_RAW_READ_ONLY", get("FREEAGENT_RAW_READ_ONLY"), false); err != nil {
+		return nil, err
+	}
+	if t.UpdateCheck, err = boolValue("FREEAGENT_UPDATE_CHECK", get("FREEAGENT_UPDATE_CHECK"), true); err != nil {
 		return nil, err
 	}
 	t.AuditLog = get("FREEAGENT_AUDIT_LOG")

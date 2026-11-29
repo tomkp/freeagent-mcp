@@ -48,6 +48,7 @@ The login has the permissions of the FreeAgent user who approved it: FreeAgent's
 | `FREEAGENT_AUDIT_LOG` | | Log every call of a tool that changes something as JSON Lines: an absolute file path (created with mode 0600) or `stderr`. Dry runs are logged too, marked `"dry_run": true`. Secrets and file contents are redacted. |
 | `FREEAGENT_RAW_ALLOWED_PATHS` | | Limit the raw API tool to these path prefixes, such as `/stock_items,/capital_assets`. |
 | `FREEAGENT_RAW_READ_ONLY` | `false` | Keep the raw API tool to GET requests even when writes are on. |
+| `FREEAGENT_UPDATE_CHECK` | `true` | Ask github.com, at most once a day, whether a newer release exists, and say so in `freeagent-mcp status` and the `freeagent_get_auth_status` tool. The request carries no credentials and nothing about you or your books, and nothing is installed. The answer is kept in `update-check.json` beside the token file. Development builds and pre-releases never ask. |
 
 ### Confirming changes
 

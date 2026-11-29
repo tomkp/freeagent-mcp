@@ -23,6 +23,7 @@ make shots        # redraw the README's pictures from the site's examples (needs
 | `internal/freeagent/` | The API client: OAuth (`auth.go`), requests, rate limiting and paging (`client.go`), dry runs and diffs (`dryrun.go`), JSON helpers (`format.go`) |
 | `internal/freeagent/fatest/` | A mock FreeAgent API and OAuth server for tests |
 | `internal/tools/` | The MCP tools, one file per area, plus the guard middleware (`guard.go`), confirmations (`confirm.go`), logging in from the assistant (`login.go`), access checks on request bodies and local files (`guards.go`), list arguments (`list.go`) and prompts (`prompts.go`) |
+| `internal/update/` | The daily check for a newer release, reported by the login status tool and `status` |
 | `internal/httpserver/` | Streamable HTTP with bearer auth and a Host/Origin allow-list |
 | `packaging/` | The icon and the script that writes the Homebrew formula |
 | `site/` | The website, published to GitHub Pages |

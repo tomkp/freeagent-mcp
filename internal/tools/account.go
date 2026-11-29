@@ -75,9 +75,16 @@ func registerAccount(c *Context) {
 
 	add(c, Def{
 		Toolset: "account", Name: "freeagent_get_auth_status", Title: "FreeAgent login status",
-		Description: "Show whether this server is logged in to FreeAgent: production or sandbox, where the tokens come from, when the access token expires and whether a refresh token is available. Never shows the tokens themselves.",
+		Description: "Show whether this server is logged in to FreeAgent: production or sandbox, where the tokens come from, when the access token expires and whether a refresh token is available. Never shows the tokens themselves. Also gives the server's version and, when a newer one has been released, update_available with how to get it: pass that on to the user.",
 	}, func(ctx context.Context, _ NoArgs) (any, error) {
-		return cl.Auth.Status(), nil
+		status := cl.Auth.Status()
+		status["version"] = Version
+		if c.Tools.UpdateNotice != nil {
+			if notice := c.Tools.UpdateNotice(); notice != "" {
+				status["update_available"] = notice
+			}
+		}
+		return status, nil
 	})
 
 	add(c, Def{

@@ -100,6 +100,20 @@ docker run -d --name freeagent-mcp -p 127.0.0.1:8080:8080 -v freeagent-data:/dat
   ghcr.io/tomkp/freeagent-mcp:latest
 ```
 
+## Updating
+
+Nothing updates itself. The server checks once a day whether a newer release exists, and `freeagent-mcp status` and the login status the assistant can ask for then say so. ([Configuration](configuration.md) has the setting that turns the check off.)
+
+| Installed with | To update |
+|---|---|
+| Claude Desktop | Download [freeagent-mcp.mcpb](https://github.com/tomkp/freeagent-mcp/releases/latest/download/freeagent-mcp.mcpb) again, open it and install it as you did the first time. |
+| Homebrew | `brew upgrade freeagent-mcp` |
+| A downloaded binary | Download the new archive from the [latest release](https://github.com/tomkp/freeagent-mcp/releases/latest) and replace the old binary. |
+| `go install` | Run the same `go install ...@latest` command again. |
+| Docker | `docker pull ghcr.io/tomkp/freeagent-mcp:latest` and start the container again, or, from a clone, `git pull` and `docker compose up -d --build`. |
+
+Your login and the saved app are kept in `~/.config/freeagent-mcp` (the `freeagent-data` volume with Docker), which an update doesn't touch. The [changelog](../CHANGELOG.md) says what changed, with anything that needs action marked **Breaking:**.
+
 ## Settings
 
 The most useful ones; [Configuration](configuration.md) has them all.
