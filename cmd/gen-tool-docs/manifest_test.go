@@ -133,3 +133,20 @@ func TestManifestNamesEveryToolset(t *testing.T) {
 		}
 	}
 }
+
+// Claude Desktop shows the settings in the order the manifest writes them, so what it
+// needs comes first and each switch follows the one it depends on.
+func TestManifestKeepsTheSettingsInOrder(t *testing.T) {
+	m := string(manifest("1.2.3", nil, nil))
+	last := -1
+	for _, name := range []string{"client_id", "client_secret", "sandbox", "allow_writes", "allow_deletes", "allow_email", "toolsets", "files_dir"} {
+		at := strings.Index(m, `"`+name+`": {`)
+		if at < 0 {
+			t.Fatalf("no setting %s", name)
+		}
+		if at < last {
+			t.Errorf("%s is written before the setting it should follow", name)
+		}
+		last = at
+	}
+}

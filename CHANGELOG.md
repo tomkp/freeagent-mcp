@@ -4,6 +4,10 @@ All notable changes to this project are documented here. Tool names, arguments, 
 
 ## Unreleased
 
+### Fixed
+
+- Claude Desktop lists the extension's settings in a sensible order: the app's identifier and secret first, then the sandbox, **Allow changes** and the two switches that need it. They were in alphabetical order of their internal names.
+
 ## 0.1.0 - 2026-11-29
 
 ### Added
