@@ -244,3 +244,15 @@ func TestAnUnreadableSavedAppIsTreatedAsMissing(t *testing.T) {
 		t.Errorf("app = %q, from file %v", cfg.FreeAgent.ClientID, cfg.FreeAgent.AppFromFile)
 	}
 }
+
+func TestTheUpdateCheckIsOnUnlessSwitchedOff(t *testing.T) {
+	for value, want := range map[string]bool{"": true, "true": true, "false": false} {
+		cfg, err := Load(MapEnv(map[string]string{"HOME": t.TempDir(), "FREEAGENT_UPDATE_CHECK": value}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Tools.UpdateCheck != want {
+			t.Errorf("FREEAGENT_UPDATE_CHECK=%q: UpdateCheck = %v", value, cfg.Tools.UpdateCheck)
+		}
+	}
+}

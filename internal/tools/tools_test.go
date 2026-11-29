@@ -584,3 +584,15 @@ func TestResolveVersion(t *testing.T) {
 		}
 	}
 }
+
+func TestAuthStatusSaysWhenThereIsANewerRelease(t *testing.T) {
+	o := readOnly()
+	e := newEnv(t, o)
+	if out := e.call("freeagent_get_auth_status", nil); out["version"] != Version || out["update_available"] != nil {
+		t.Errorf("without a notice: %v", out)
+	}
+	o.UpdateNotice = func() string { return "freeagent-mcp 9.9.9 has been released" }
+	if out := newEnv(t, o).call("freeagent_get_auth_status", nil); out["update_available"] != "freeagent-mcp 9.9.9 has been released" {
+		t.Errorf("with a notice: %v", out)
+	}
+}

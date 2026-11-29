@@ -39,6 +39,7 @@ These switches are enforced by freeagent-mcp, not FreeAgent. For a limit FreeAge
 - Logins carry a random `state` that must come back with the code, and expire after 15 minutes, so a code from someone else's login can't be slipped in.
 - Requests to FreeAgent never follow redirects, so the bearer token and client secret can't be sent anywhere but the configured `https://` URL.
 - Attachments are downloaded from FreeAgent's signed file URLs without the bearer token.
+- The only other place the server contacts is github.com, at most once a day, to learn the version of the latest release (`FREEAGENT_UPDATE_CHECK=false` stops it). That request carries no credentials, and the only thing taken from the answer is a version number of the form `1.2.3`.
 - Error messages quoted from FreeAgent are stripped of control characters and quotes, so they can't pass for freeagent-mcp's own text.
 - Bank account numbers and IBANs are masked to their last four digits in summaries.
 

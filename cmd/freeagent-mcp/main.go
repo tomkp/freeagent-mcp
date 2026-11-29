@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -31,6 +32,7 @@ import (
 	"github.com/tomkp/freeagent-mcp/internal/freeagent"
 	"github.com/tomkp/freeagent-mcp/internal/httpserver"
 	"github.com/tomkp/freeagent-mcp/internal/tools"
+	"github.com/tomkp/freeagent-mcp/internal/update"
 )
 
 func main() {
@@ -133,6 +135,14 @@ func serve() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	// The first call starts the daily check for a newer release; its answer is in the
+	// login status tool from then on.
+	updates := updateChecker(cfg)
+	cfg.Tools.UpdateNotice = updates.Notice
+	if notice := updates.Notice(); notice != "" {
+		log.Print(notice)
+	}
+
 	server := tools.NewServer(client, cfg.Tools, nil)
 	if cfg.Transport == "stdio" {
 		err := server.Run(ctx, &mcp.StdioTransport{})
@@ -255,13 +265,28 @@ func whoAmI(ctx context.Context, client *freeagent.Client) (string, error) {
 }
 
 func status() error {
-	_, client, err := load(false)
+	cfg, client, err := load(false)
 	if err != nil {
 		return err
 	}
-	b, _ := json.MarshalIndent(client.Auth.Status(), "", "  ")
+	out := client.Auth.Status()
+	out["version"] = tools.Version
+	if notice := updateChecker(cfg).NoticeNow(context.Background()); notice != "" {
+		out["update_available"] = notice
+	}
+	b, _ := json.MarshalIndent(out, "", "  ")
 	fmt.Println(string(b))
 	return nil
+}
+
+// updateChecker is the daily check for a newer release, or nil when it is switched off
+// or this isn't a release. Its answer is kept beside the token file, the one place the
+// server is sure to be able to write.
+func updateChecker(cfg *config.Config) *update.Checker {
+	if !cfg.Tools.UpdateCheck {
+		return nil
+	}
+	return update.New(tools.Version, filepath.Join(filepath.Dir(cfg.FreeAgent.TokenFile), "update-check.json"))
 }
 
 // healthcheck asks the running server for /health. It reads the same settings as serve

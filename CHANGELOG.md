@@ -4,6 +4,10 @@ All notable changes to this project are documented here. Tool names, arguments, 
 
 ## Unreleased
 
+### Added
+
+- The server says when a newer release exists. `freeagent-mcp status` and the `freeagent_get_auth_status` tool now give the server's `version` and, when there is a newer one, `update_available` with how to update the way it was installed (the bundle to download for Claude Desktop, `brew upgrade` for Homebrew). It finds out by asking github.com for the latest release at most once a day, without credentials or anything about you; `FREEAGENT_UPDATE_CHECK=false` switches that off. Nothing updates itself.
+
 ## 0.1.1 - 2026-11-29
 
 ### Fixed
