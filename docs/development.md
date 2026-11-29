@@ -10,6 +10,7 @@ make vuln         # govulncheck: known vulnerabilities this code can reach
 make dist         # release archives for every platform, in dist/
 make bundle       # dist/freeagent-mcp.mcpb for Claude Desktop (needs a Mac)
 make site         # serve the website in site/ locally
+make shots        # redraw the README's pictures from the site's examples (needs Chrome and Pillow)
 ```
 
 ## Layout
