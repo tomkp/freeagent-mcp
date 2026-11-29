@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -16,6 +17,34 @@ const (
 	// redirectURI is the default FREEAGENT_REDIRECT_URI, which the user's FreeAgent app must list.
 	redirectURI = "http://localhost:8976/callback"
 )
+
+// settings are the bundle's settings in the order they are written. A map would be
+// written in alphabetical order, which is the order Claude Desktop then shows them in:
+// "Allow deleting" above "Allow changes", and the two required fields in the middle.
+type settings []struct {
+	name  string
+	value object
+}
+
+func (s settings) MarshalJSON() ([]byte, error) {
+	var b bytes.Buffer
+	b.WriteByte('{')
+	for i, f := range s {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		name, _ := json.Marshal(f.name)
+		value, err := json.Marshal(f.value)
+		if err != nil {
+			return nil, err
+		}
+		b.Write(name)
+		b.WriteByte(':')
+		b.Write(value)
+	}
+	b.WriteByte('}')
+	return b.Bytes(), nil
+}
 
 // manifest is the manifest.json of the MCP Bundle (.mcpb) that Claude Desktop installs:
 // https://github.com/modelcontextprotocol/mcpb/blob/main/MANIFEST.md. It is generated so
@@ -71,60 +100,61 @@ func manifest(version string, all []*mcp.Tool, registered map[string]tools.Info)
 			},
 		},
 		"compatibility": object{"platforms": []string{"darwin", "win32"}},
-		"user_config": object{
-			"client_id": object{
+		// In the order Claude Desktop should show them: what it needs first, then the switches.
+		"user_config": settings{
+			{"client_id", object{
 				"type":        "string",
 				"title":       "OAuth identifier",
 				"description": "From your app at https://dev.freeagent.com. The app's OAuth redirect URIs must include " + redirectURI,
 				"required":    true,
-			},
-			"client_secret": object{
+			}},
+			{"client_secret", object{
 				"type":        "string",
 				"title":       "OAuth secret",
 				"description": "The same app's OAuth secret.",
 				"sensitive":   true,
 				"required":    true,
-			},
-			"sandbox": object{
+			}},
+			{"sandbox", object{
 				"type":        "boolean",
 				"title":       "Use the FreeAgent sandbox",
 				"description": "Connect to a sandbox company instead of your real books. The app must have been created for the sandbox.",
 				"default":     false,
 				"required":    false,
-			},
-			"allow_writes": object{
+			}},
+			{"allow_writes", object{
 				"type":        "boolean",
 				"title":       "Allow changes",
 				"description": "Let the assistant create and update records: contacts, invoices, bills, expenses, bank transaction explanations, timeslips. Off, it can only read.",
 				"default":     false,
 				"required":    false,
-			},
-			"allow_deletes": object{
+			}},
+			{"allow_deletes", object{
 				"type":        "boolean",
 				"title":       "Allow deleting",
 				"description": "Also let it delete records. Needs Allow changes.",
 				"default":     false,
 				"required":    false,
-			},
-			"allow_email": object{
+			}},
+			{"allow_email", object{
 				"type":        "boolean",
 				"title":       "Allow emailing customers",
 				"description": "Also let it email invoices, estimates and credit notes to your customers. Needs Allow changes.",
 				"default":     false,
 				"required":    false,
-			},
-			"toolsets": object{
+			}},
+			{"toolsets", object{
 				"type":        "string",
 				"title":       "Toolsets",
 				"description": "Which groups of tools to offer, separated by commas: account, reference, contacts, invoices, estimates, bills, expenses, banking, projects, accounting. Leave empty for all of them.",
 				"required":    false,
-			},
-			"files_dir": object{
+			}},
+			{"files_dir", object{
 				"type":        "directory",
 				"title":       "Folder for receipts and downloads",
 				"description": "The one folder the server may read attachments from and save downloads to. Leave empty and it touches no files.",
 				"required":    false,
-			},
+			}},
 		},
 		"tools": listed,
 		// Which tools are offered depends on the switches above.
