@@ -41,4 +41,4 @@ Rename **Unreleased** in `CHANGELOG.md` to the version and date, commit, then ta
 
 ## The website
 
-`site/` is the page at <https://tomkp.github.io/freeagent-mcp/>: plain HTML and CSS with no build step. `make site` serves it locally, and the `Site` workflow publishes it when it changes on `main`. Keep it and the README saying the same things. The examples on the site are drawn in `site/index.html` with made-up figures; never use a screenshot of a real conversation or real books.
+`site/` is the page at <https://tomkp.github.io/freeagent-mcp/>: plain HTML and CSS with no build step. `make site` serves it locally, and the `Site` workflow publishes it when it changes on `main`. Keep it and the README saying the same things. The examples on the site are drawn in `site/index.html` with made-up figures, and `make shots` renders the README's pictures of them into `site/shots/`; never use a screenshot of a real conversation or real books.
